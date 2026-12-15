@@ -15,7 +15,10 @@ xr-syntax = { workspace = true }
 [dev-dependencies]
 proptest = { workspace = true }
 tempfile = { workspace = true }
+xr-diagnostic = { workspace = true }
+xr-mcp = { workspace = true }
 xr-oracle-harness = { workspace = true }
+xr-worker = { workspace = true }
 
 [lints]
 workspace = true

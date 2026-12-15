@@ -9,11 +9,9 @@ use std::process::ExitCode;
 
 use anyhow::{Context, bail};
 use clap::{Parser, Subcommand, ValueEnum};
-use xr_diagnostic::{
-    Certainty, FixApplicability, Severity, explain_code, render_human, validate_and_apply_fix,
-};
-use xr_mcp::{check_source_in_project, check_source_with_timings};
+use xr_diagnostic::{Severity, explain_code, render_human};
 use xr_mcp::pkg_check::{check_package_dir, resolve_package_dir};
+use xr_mcp::{apply_all_machine_fixes, check_source_in_project};
 use xr_pkg::{CasStore, XrLockfile, materialize_offline_library};
 use xr_transpile::{build_cran_target, format_xr_source};
 
@@ -40,6 +38,9 @@ enum Commands {
         /// Print phase microsecond timings (parse/hir/typecheck/total) to stderr
         #[arg(long)]
         timings: bool,
+        /// Treat warnings (e.g. XR0301, XR040x) as errors
+        #[arg(long)]
+        deny_warnings: bool,
     },
     /// Deterministic offline explanation for an XR diagnostic code
     Explain { code: String },
@@ -166,6 +167,8 @@ enum Commands {
     /// Typecheck, transpile, and execute an .xr script out-of-process with Rscript
     Run {
         script: PathBuf,
+        #[arg(long)]
+        deny_warnings: bool,
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
         args: Vec<String>,
     },
@@ -191,6 +194,7 @@ fn run() -> anyhow::Result<ExitCode> {
             file,
             format,
             timings,
+            deny_warnings,
         } => {
             if let Some(pkg_dir) = resolve_package_dir(&file) {
                 let rep = check_package_dir(&pkg_dir)?;
@@ -223,10 +227,10 @@ fn run() -> anyhow::Result<ExitCode> {
                         }
                     }
                 }
-                let has_err = rep
-                    .diagnostics
-                    .iter()
-                    .any(|d| d.severity == Severity::Error);
+                let has_err = rep.diagnostics.iter().any(|d| {
+                    d.severity == Severity::Error
+                        || (deny_warnings && d.severity == Severity::Warning)
+                });
                 return Ok(if has_err {
                     ExitCode::from(1)
                 } else {
@@ -256,10 +260,13 @@ fn run() -> anyhow::Result<ExitCode> {
                     }
                 }
             }
-            if diags.is_empty() {
-                Ok(ExitCode::SUCCESS)
-            } else {
+            let has_err = diags.iter().any(|d| {
+                d.severity == Severity::Error || (deny_warnings && d.severity == Severity::Warning)
+            });
+            if has_err {
                 Ok(ExitCode::from(1))
+            } else {
+                Ok(ExitCode::SUCCESS)
             }
         }
         Commands::Explain { code } => {
@@ -399,41 +406,24 @@ fn run() -> anyhow::Result<ExitCode> {
         } => pkg_cmd::cmd_publish(&pkg_dir, &registry, &token_env),
         Commands::Search { query, registry } => pkg_cmd::cmd_search(query.as_deref(), &registry),
         Commands::Port { src_dir, out, name } => pkg_cmd::cmd_port(&src_dir, &out, name.as_deref()),
-        Commands::Run { script, args } => pkg_cmd::cmd_run(&script, &args),
+        Commands::Run {
+            script,
+            deny_warnings,
+            args,
+        } => pkg_cmd::cmd_run(&script, deny_warnings, &args),
     }
 }
 
 fn run_lint_command(file: &PathBuf, fix: bool) -> anyhow::Result<ExitCode> {
     let mut source =
         fs::read_to_string(file).with_context(|| format!("failed to read {}", file.display()))?;
-    let path_str = file.to_string_lossy().to_string();
     if fix {
-        for _ in 0..4 {
-            let (diags, _) = check_source_with_timings(&path_str, &source, 1);
-            let Some(d) = diags.iter().find(|d| {
-                d.facts.certainty == Certainty::ProvenClosedProfile
-                    && d.fixes
-                        .iter()
-                        .any(|f| f.applicability == FixApplicability::MachineApplicable)
-            }) else {
-                break;
-            };
-            let candidate = d
-                .fixes
-                .iter()
-                .find(|f| f.applicability == FixApplicability::MachineApplicable)
-                .expect("fix");
-            if let Ok(patched) = validate_and_apply_fix(&source, candidate, d.facts.certainty) {
-                source = patched;
-            } else {
-                break;
-            }
-        }
-        source = format_xr_source(&source)?;
+        let (patched, _) = apply_all_machine_fixes(file, &source);
+        source = format_xr_source(&patched)?;
         fs::write(file, &source)?;
     }
 
-    let (diags, _) = check_source_with_timings(&path_str, &source, 1);
+    let (diags, _) = check_source_in_project(file, &source, 1);
     let formatted = format_xr_source(&source)?;
     let needs_fmt = formatted != source;
     for d in &diags {

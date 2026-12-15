@@ -106,6 +106,11 @@ pub enum HirExprKind {
         ascribed: Option<HirTypeExpr>,
         value: ExprId,
     },
+    SuperAssign {
+        target: String,
+        target_range: TextRange,
+        value: ExprId,
+    },
     Function {
         params: Vec<HirParam>,
         ret_type: Option<HirTypeExpr>,
@@ -122,6 +127,16 @@ pub enum HirExprKind {
         seq: ExprId,
         body: ExprId,
     },
+    While {
+        cond: ExprId,
+        body: ExprId,
+    },
+    Repeat {
+        body: ExprId,
+    },
+    Break,
+    Next,
+    Return(Option<ExprId>),
     Unary {
         op: HirUnOp,
         expr: ExprId,

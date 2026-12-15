@@ -146,12 +146,22 @@ impl DescriptionFile {
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct NamespaceUseDynLib {
+    pub dll: String,
+    pub registration: bool,
+    pub fixes_prefix: String,
+    pub symbols: Vec<String>,
+    pub line: usize,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct NamespaceFile {
     pub exports: Vec<NamespaceEntry>,
     pub export_patterns: Vec<NamespaceEntry>,
     pub imports: Vec<NamespaceEntry>,
     pub import_froms: Vec<NamespaceImportFrom>,
     pub s3_methods: Vec<NamespaceS3Method>,
+    pub use_dyn_libs: Vec<NamespaceUseDynLib>,
 }
 
 impl NamespaceFile {
@@ -200,6 +210,10 @@ impl NamespaceFile {
                         class: args[1].clone(),
                         line: line_no,
                     });
+                }
+            } else if let Some(inner) = strip_call(s, "useDynLib") {
+                if let Some(parsed_udl) = parse_use_dyn_lib(inner, line_no) {
+                    ns.use_dyn_libs.push(parsed_udl);
                 }
             }
         }
@@ -364,4 +378,86 @@ fn split_ns_args(inner: &str) -> Vec<String> {
         .map(|s| s.trim().trim_matches(|c| c == '"' || c == '\'').to_string())
         .filter(|s| !s.is_empty())
         .collect()
+}
+
+fn parse_use_dyn_lib(inner: &str, line: usize) -> Option<NamespaceUseDynLib> {
+    let mut parts = Vec::new();
+    let mut current = String::new();
+    let mut depth = 0usize;
+    let mut quote: Option<char> = None;
+    for ch in inner.chars() {
+        if let Some(q) = quote {
+            current.push(ch);
+            if ch == q {
+                quote = None;
+            }
+            continue;
+        }
+        match ch {
+            '"' | '\'' => {
+                quote = Some(ch);
+                current.push(ch);
+            }
+            '(' => {
+                depth += 1;
+                current.push(ch);
+            }
+            ')' => {
+                depth = depth.saturating_sub(1);
+                current.push(ch);
+            }
+            ',' if depth == 0 => {
+                parts.push(std::mem::take(&mut current));
+            }
+            _ => current.push(ch),
+        }
+    }
+    if !current.trim().is_empty() {
+        parts.push(current);
+    }
+    let mut dll = String::new();
+    let mut registration = false;
+    let mut fixes_prefix = String::new();
+    let mut symbols = Vec::new();
+
+    for raw in parts {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        if let Some((k, v)) = trimmed.split_once('=') {
+            let key = k.trim();
+            let val = v.trim();
+            if key == ".registration" {
+                registration = matches!(val, "TRUE" | "T" | "true");
+            } else if key == ".fixes" {
+                let cleaned = val
+                    .strip_prefix("c(")
+                    .and_then(|s| s.strip_suffix(')'))
+                    .and_then(|s| s.split(',').next())
+                    .unwrap_or(val)
+                    .trim()
+                    .trim_matches(|c| c == '"' || c == '\'');
+                fixes_prefix = cleaned.to_string();
+            }
+        } else {
+            let val = trimmed.trim_matches(|c| c == '"' || c == '\'').to_string();
+            if dll.is_empty() {
+                dll = val;
+            } else {
+                symbols.push(val);
+            }
+        }
+    }
+    if dll.is_empty() {
+        None
+    } else {
+        Some(NamespaceUseDynLib {
+            dll,
+            registration,
+            fixes_prefix,
+            symbols,
+            line,
+        })
+    }
 }

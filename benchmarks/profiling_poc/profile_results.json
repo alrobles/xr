@@ -1,0 +1,785 @@
+{
+  "p1_working_packages": {
+    "package_count": 22,
+    "total_xr_files": 341,
+    "total_loc": 36137,
+    "sum_median_parse_ms": 41.997,
+    "sum_median_hir_ms": 15.413,
+    "sum_median_typecheck_ms": 536.031,
+    "sum_median_total_ms": 600.69,
+    "phase_share_pct": {
+      "parse": 6.99,
+      "hir": 2.57,
+      "typecheck": 89.24
+    },
+    "aggregate_throughput_loc_per_sec": 60159.2,
+    "severity_totals": {
+      "warning": 671
+    },
+    "diagnostic_histogram": {
+      "XR0301": 538,
+      "XR0409": 100,
+      "XR0406": 17,
+      "XR0408": 7,
+      "XR0405": 7,
+      "XR0504": 1,
+      "XR0407": 1
+    },
+    "packages": [
+      {
+        "package": "SPA.xr",
+        "xr_files": 2,
+        "loc": 25,
+        "exit_code": 0,
+        "parse_us": 78,
+        "hir_us": 26,
+        "typecheck_us": 4270,
+        "total_us": 4452,
+        "loc_per_sec": 5615.5,
+        "severity_counts": {
+          "warning": 2
+        },
+        "diag_codes": {
+          "XR0301": 2
+        }
+      },
+      {
+        "package": "ancemb.xr",
+        "xr_files": 9,
+        "loc": 1018,
+        "exit_code": 0,
+        "parse_us": 1296,
+        "hir_us": 653,
+        "typecheck_us": 11779,
+        "total_us": 13878,
+        "loc_per_sec": 73353.5,
+        "severity_counts": {
+          "warning": 24
+        },
+        "diag_codes": {
+          "XR0301": 24
+        }
+      },
+      {
+        "package": "arfun.xr",
+        "xr_files": 17,
+        "loc": 2841,
+        "exit_code": 0,
+        "parse_us": 4383,
+        "hir_us": 1816,
+        "typecheck_us": 33691,
+        "total_us": 40488,
+        "loc_per_sec": 70168.9,
+        "severity_counts": {
+          "warning": 44
+        },
+        "diag_codes": {
+          "XR0301": 8,
+          "XR0409": 36
+        }
+      },
+      {
+        "package": "fastJaccard.xr",
+        "xr_files": 4,
+        "loc": 101,
+        "exit_code": 0,
+        "parse_us": 242,
+        "hir_us": 105,
+        "typecheck_us": 5728,
+        "total_us": 6267,
+        "loc_per_sec": 16116.2,
+        "severity_counts": {
+          "warning": 6
+        },
+        "diag_codes": {
+          "XR0301": 6
+        }
+      },
+      {
+        "package": "fasteukaryotyping.xr",
+        "xr_files": 7,
+        "loc": 721,
+        "exit_code": 0,
+        "parse_us": 893,
+        "hir_us": 428,
+        "typecheck_us": 8130,
+        "total_us": 9501,
+        "loc_per_sec": 75886.7,
+        "severity_counts": {
+          "warning": 15
+        },
+        "diag_codes": {
+          "XR0301": 11,
+          "XR0409": 4
+        }
+      },
+      {
+        "package": "fastupgma.xr",
+        "xr_files": 4,
+        "loc": 55,
+        "exit_code": 0,
+        "parse_us": 98,
+        "hir_us": 26,
+        "typecheck_us": 3378,
+        "total_us": 3596,
+        "loc_per_sec": 15294.8,
+        "severity_counts": {},
+        "diag_codes": {}
+      },
+      {
+        "package": "genoaligner.xr",
+        "xr_files": 4,
+        "loc": 174,
+        "exit_code": 0,
+        "parse_us": 292,
+        "hir_us": 143,
+        "typecheck_us": 5877,
+        "total_us": 6429,
+        "loc_per_sec": 27064.9,
+        "severity_counts": {
+          "warning": 21
+        },
+        "diag_codes": {
+          "XR0301": 2,
+          "XR0409": 19
+        }
+      },
+      {
+        "package": "maxentcpp.xr",
+        "xr_files": 19,
+        "loc": 5204,
+        "exit_code": 0,
+        "parse_us": 4455,
+        "hir_us": 1527,
+        "typecheck_us": 48693,
+        "total_us": 55370,
+        "loc_per_sec": 93985.9,
+        "severity_counts": {
+          "warning": 103
+        },
+        "diag_codes": {
+          "XR0301": 91,
+          "XR0409": 12
+        }
+      },
+      {
+        "package": "oneearthr.xr",
+        "xr_files": 6,
+        "loc": 377,
+        "exit_code": 0,
+        "parse_us": 883,
+        "hir_us": 216,
+        "typecheck_us": 8554,
+        "total_us": 9350,
+        "loc_per_sec": 40320.9,
+        "severity_counts": {
+          "warning": 9
+        },
+        "diag_codes": {
+          "XR0409": 4,
+          "XR0301": 5
+        }
+      },
+      {
+        "package": "pam.xr",
+        "xr_files": 8,
+        "loc": 219,
+        "exit_code": 0,
+        "parse_us": 498,
+        "hir_us": 223,
+        "typecheck_us": 28944,
+        "total_us": 29901,
+        "loc_per_sec": 7324.2,
+        "severity_counts": {
+          "warning": 6
+        },
+        "diag_codes": {
+          "XR0301": 5,
+          "XR0409": 1
+        }
+      },
+      {
+        "package": "phylopred.xr",
+        "xr_files": 22,
+        "loc": 1877,
+        "exit_code": 0,
+        "parse_us": 2903,
+        "hir_us": 1062,
+        "typecheck_us": 20941,
+        "total_us": 25854,
+        "loc_per_sec": 72600.0,
+        "severity_counts": {
+          "warning": 10
+        },
+        "diag_codes": {
+          "XR0409": 3,
+          "XR0301": 6,
+          "XR0408": 1
+        }
+      },
+      {
+        "package": "poweRcpp.xr",
+        "xr_files": 3,
+        "loc": 464,
+        "exit_code": 0,
+        "parse_us": 320,
+        "hir_us": 160,
+        "typecheck_us": 7364,
+        "total_us": 7905,
+        "loc_per_sec": 58697.0,
+        "severity_counts": {
+          "warning": 7
+        },
+        "diag_codes": {
+          "XR0301": 5,
+          "XR0408": 2
+        }
+      },
+      {
+        "package": "sobol.xr",
+        "xr_files": 6,
+        "loc": 515,
+        "exit_code": 0,
+        "parse_us": 365,
+        "hir_us": 145,
+        "typecheck_us": 4505,
+        "total_us": 5189,
+        "loc_per_sec": 99248.4,
+        "severity_counts": {
+          "warning": 1
+        },
+        "diag_codes": {
+          "XR0301": 1
+        }
+      },
+      {
+        "package": "tidyniche.xr",
+        "xr_files": 27,
+        "loc": 586,
+        "exit_code": 0,
+        "parse_us": 991,
+        "hir_us": 361,
+        "typecheck_us": 7221,
+        "total_us": 9223,
+        "loc_per_sec": 63536.8,
+        "severity_counts": {
+          "warning": 12
+        },
+        "diag_codes": {
+          "XR0405": 1,
+          "XR0301": 8,
+          "XR0406": 2,
+          "XR0409": 1
+        }
+      },
+      {
+        "package": "xmaxent.xr",
+        "xr_files": 24,
+        "loc": 6750,
+        "exit_code": 0,
+        "parse_us": 5689,
+        "hir_us": 2073,
+        "typecheck_us": 80913,
+        "total_us": 88908,
+        "loc_per_sec": 75921.2,
+        "severity_counts": {
+          "warning": 118
+        },
+        "diag_codes": {
+          "XR0301": 117,
+          "XR0408": 1
+        }
+      },
+      {
+        "package": "xnicher.xr",
+        "xr_files": 35,
+        "loc": 5043,
+        "exit_code": 0,
+        "parse_us": 5438,
+        "hir_us": 1748,
+        "typecheck_us": 93656,
+        "total_us": 102248,
+        "loc_per_sec": 49321.3,
+        "severity_counts": {
+          "warning": 51
+        },
+        "diag_codes": {
+          "XR0301": 49,
+          "XR0408": 2
+        }
+      },
+      {
+        "package": "xpam.xr",
+        "xr_files": 16,
+        "loc": 1876,
+        "exit_code": 0,
+        "parse_us": 3391,
+        "hir_us": 1132,
+        "typecheck_us": 62168,
+        "total_us": 67115,
+        "loc_per_sec": 27952.0,
+        "severity_counts": {
+          "warning": 55
+        },
+        "diag_codes": {
+          "XR0301": 35,
+          "XR0409": 20
+        }
+      },
+      {
+        "package": "xsdm.xr",
+        "xr_files": 37,
+        "loc": 4466,
+        "exit_code": 0,
+        "parse_us": 4761,
+        "hir_us": 1549,
+        "typecheck_us": 41991,
+        "total_us": 49657,
+        "loc_per_sec": 89937.0,
+        "severity_counts": {
+          "warning": 48
+        },
+        "diag_codes": {
+          "XR0301": 48
+        }
+      },
+      {
+        "package": "xsdmMle.xr",
+        "xr_files": 35,
+        "loc": 1283,
+        "exit_code": 0,
+        "parse_us": 990,
+        "hir_us": 383,
+        "typecheck_us": 16608,
+        "total_us": 18158,
+        "loc_per_sec": 70657.6,
+        "severity_counts": {
+          "warning": 13
+        },
+        "diag_codes": {
+          "XR0301": 13
+        }
+      },
+      {
+        "package": "xsdmbayes.xr",
+        "xr_files": 50,
+        "loc": 2046,
+        "exit_code": 0,
+        "parse_us": 3026,
+        "hir_us": 1153,
+        "typecheck_us": 28784,
+        "total_us": 32479,
+        "loc_per_sec": 62994.6,
+        "severity_counts": {
+          "warning": 116
+        },
+        "diag_codes": {
+          "XR0504": 1,
+          "XR0301": 92,
+          "XR0408": 1,
+          "XR0405": 6,
+          "XR0406": 15,
+          "XR0407": 1
+        }
+      },
+      {
+        "package": "ucminfcpp-xr",
+        "xr_files": 3,
+        "loc": 247,
+        "exit_code": 0,
+        "parse_us": 605,
+        "hir_us": 257,
+        "typecheck_us": 6258,
+        "total_us": 7383,
+        "loc_per_sec": 33455.2,
+        "severity_counts": {
+          "warning": 5
+        },
+        "diag_codes": {
+          "XR0301": 5
+        }
+      },
+      {
+        "package": "ucminfrust-xr",
+        "xr_files": 3,
+        "loc": 249,
+        "exit_code": 0,
+        "parse_us": 400,
+        "hir_us": 227,
+        "typecheck_us": 6578,
+        "total_us": 7339,
+        "loc_per_sec": 33928.3,
+        "severity_counts": {
+          "warning": 5
+        },
+        "diag_codes": {
+          "XR0301": 5
+        }
+      }
+    ]
+  },
+  "p1_failed_packages": {
+    "package_count": 8,
+    "error_code_totals": {
+      "XR0502": 32,
+      "XR0101": 3,
+      "XR0503": 3
+    },
+    "warning_code_totals": {
+      "XR0301": 829,
+      "XR0409": 12,
+      "XR0408": 3,
+      "XR0406": 2
+    },
+    "packages": [
+      {
+        "package": "rclay",
+        "port_exit_code": 0,
+        "check_exit_code": 1,
+        "total_us": 112617,
+        "errors": 1,
+        "warnings": 132,
+        "error_codes": {
+          "XR0101": 1
+        },
+        "warning_codes": {
+          "XR0301": 132
+        },
+        "sample_errors": [
+          {
+            "code": "XR0101",
+            "file": "R/embed.xr",
+            "message": "Type mismatch: expected 'Logical', found 'Numeric!na'"
+          }
+        ]
+      },
+      {
+        "package": "rprithvi",
+        "port_exit_code": 0,
+        "check_exit_code": 1,
+        "total_us": 221183,
+        "errors": 1,
+        "warnings": 218,
+        "error_codes": {
+          "XR0101": 1
+        },
+        "warning_codes": {
+          "XR0301": 218
+        },
+        "sample_errors": [
+          {
+            "code": "XR0101",
+            "file": "R/embed.xr",
+            "message": "Type mismatch: expected 'Logical', found 'Numeric!na'"
+          }
+        ]
+      },
+      {
+        "package": "xplus",
+        "port_exit_code": 0,
+        "check_exit_code": 1,
+        "total_us": 105076,
+        "errors": 1,
+        "warnings": 32,
+        "error_codes": {
+          "XR0101": 1
+        },
+        "warning_codes": {
+          "XR0301": 32
+        },
+        "sample_errors": [
+          {
+            "code": "XR0101",
+            "file": "R/xplus.xr",
+            "message": "Type mismatch: expected 'Logical', found 'Integer!na'"
+          }
+        ]
+      },
+      {
+        "package": "maxentrust",
+        "port_exit_code": 0,
+        "check_exit_code": 1,
+        "total_us": 187426,
+        "errors": 10,
+        "warnings": 327,
+        "error_codes": {
+          "XR0502": 10
+        },
+        "warning_codes": {
+          "XR0301": 325,
+          "XR0408": 2
+        },
+        "sample_errors": [
+          {
+            "code": "XR0502",
+            "file": "NAMESPACE",
+            "message": "NAMESPACE exports 'maxentrust_backend_info' but no top-level definition exists in R/"
+          },
+          {
+            "code": "XR0502",
+            "file": "NAMESPACE",
+            "message": "NAMESPACE declares S3method($<-, savvy_maxentrust__sealed) but '$<-.savvy_maxentrust__sealed' is not defined in R/"
+          },
+          {
+            "code": "XR0502",
+            "file": "NAMESPACE",
+            "message": "NAMESPACE declares S3method([[<-, savvy_maxentrust__sealed) but '[[<-.savvy_maxentrust__sealed' is not defined in R/"
+          }
+        ]
+      },
+      {
+        "package": "xbioclim",
+        "port_exit_code": 0,
+        "check_exit_code": 1,
+        "total_us": 44792,
+        "errors": 21,
+        "warnings": 86,
+        "error_codes": {
+          "XR0502": 21
+        },
+        "warning_codes": {
+          "XR0301": 73,
+          "XR0409": 12,
+          "XR0408": 1
+        },
+        "sample_errors": [
+          {
+            "code": "XR0502",
+            "file": "NAMESPACE",
+            "message": "NAMESPACE exports 'ClimateBlock' but no top-level definition exists in R/"
+          },
+          {
+            "code": "XR0502",
+            "file": "NAMESPACE",
+            "message": "NAMESPACE exports 'bio01' but no top-level definition exists in R/"
+          },
+          {
+            "code": "XR0502",
+            "file": "NAMESPACE",
+            "message": "NAMESPACE exports 'bio02' but no top-level definition exists in R/"
+          }
+        ]
+      },
+      {
+        "package": "ecointeraction",
+        "port_exit_code": 0,
+        "check_exit_code": 1,
+        "total_us": 54082,
+        "errors": 1,
+        "warnings": 6,
+        "error_codes": {
+          "XR0502": 1
+        },
+        "warning_codes": {
+          "XR0301": 6
+        },
+        "sample_errors": [
+          {
+            "code": "XR0502",
+            "file": "NAMESPACE",
+            "message": "NAMESPACE exports '%>%' but no top-level definition exists in R/"
+          }
+        ]
+      },
+      {
+        "package": "interseekr",
+        "port_exit_code": 0,
+        "check_exit_code": 1,
+        "total_us": 22090,
+        "errors": 1,
+        "warnings": 13,
+        "error_codes": {
+          "XR0503": 1
+        },
+        "warning_codes": {
+          "XR0301": 13
+        },
+        "sample_errors": [
+          {
+            "code": "XR0503",
+            "file": "R/utils.xr",
+            "message": "Package 'pkg' used in R/utils.xr is not declared in DESCRIPTION"
+          }
+        ]
+      },
+      {
+        "package": "virtualsp",
+        "port_exit_code": 0,
+        "check_exit_code": 1,
+        "total_us": 47512,
+        "errors": 2,
+        "warnings": 32,
+        "error_codes": {
+          "XR0503": 2
+        },
+        "warning_codes": {
+          "XR0301": 30,
+          "XR0406": 2
+        },
+        "sample_errors": [
+          {
+            "code": "XR0503",
+            "file": "R/app_server.xr",
+            "message": "Package 'lkj' used in R/app_server.xr is not declared in DESCRIPTION"
+          },
+          {
+            "code": "XR0503",
+            "file": "R/app_server.xr",
+            "message": "Package 'lkj' used in R/app_server.xr is not declared in DESCRIPTION"
+          }
+        ]
+      }
+    ]
+  },
+  "p2_latency_decomposition": {
+    "subphases_ms": {
+      "xr_check_single_script": {
+        "median_ms": 5.656,
+        "min_ms": 3.782,
+        "max_ms": 7.651
+      },
+      "xr_run_w1_ucminfrust_xr": {
+        "median_ms": 212.571,
+        "min_ms": 203.322,
+        "max_ms": 229.446
+      },
+      "rscript_bare_startup": {
+        "median_ms": 95.644,
+        "min_ms": 89.228,
+        "max_ms": 101.141
+      },
+      "rscript_load_ucminfrust": {
+        "median_ms": 100.444,
+        "min_ms": 96.081,
+        "max_ms": 107.339
+      },
+      "rscript_load_ucminfcpp": {
+        "median_ms": 151.074,
+        "min_ms": 146.554,
+        "max_ms": 157.395
+      },
+      "rscript_load_ucminfrust_xr": {
+        "median_ms": 98.729,
+        "min_ms": 92.817,
+        "max_ms": 108.516
+      },
+      "rscript_load_ucminfcpp_xr": {
+        "median_ms": 153.293,
+        "min_ms": 148.479,
+        "max_ms": 158.882
+      },
+      "rscript_w1_ucminfrust_xr": {
+        "median_ms": 205.77,
+        "min_ms": 201.753,
+        "max_ms": 219.829
+      }
+    },
+    "worker_session": {
+      "spawn_ms": 178.696,
+      "worker_session_eval_median_ms": 61.647
+    },
+    "headless_persistent_r_pipe_w1_ms": 60.181
+  },
+  "p3_kernels_and_ffi": {
+    "w1_r_hotspots": {
+      "n_calls": 1750,
+      "dgemv_ms": 465,
+      "ifelse_fn_ms": 1056,
+      "ifelse_gr_ms": 561,
+      "branchless_fn_ms": 465,
+      "branchless_gr_ms": 271,
+      "crossprod_ms": 528,
+      "w1_solve_baseline_median_ms": 64,
+      "w1_solve_branchless_median_ms": 43,
+      "branchless_speedup_x": 1.4884
+    },
+    "w2b_pure_ffi": {
+      "d": 40,
+      "crossings_cpp": 405,
+      "crossings_rust": 405,
+      "f_star_cpp": 9.4094e-18,
+      "f_star_rust": 9.4094e-18,
+      "stacks": [
+        {
+          "stack": "R+ucminfcpp",
+          "median_ms_per_solve": 0.24,
+          "iqr_ms_batch": 1,
+          "crossings": 405,
+          "us_per_crossing": 0.593
+        },
+        {
+          "stack": "R+ucminfrust",
+          "median_ms_per_solve": 0.19,
+          "iqr_ms_batch": 0.5,
+          "crossings": 405,
+          "us_per_crossing": 0.469
+        },
+        {
+          "stack": "xr+ucminfcpp-xr",
+          "median_ms_per_solve": 0.23,
+          "iqr_ms_batch": 0.5,
+          "crossings": 405,
+          "us_per_crossing": 0.568
+        },
+        {
+          "stack": "xr+ucminfrust-xr",
+          "median_ms_per_solve": 0.19,
+          "iqr_ms_batch": 1,
+          "crossings": 405,
+          "us_per_crossing": 0.469
+        }
+      ]
+    },
+    "w3a_rust_kernel_variants": {
+      "v0_colmajor_extern_libm_ms": 1485.217,
+      "v1_hoisted_std_math_ms": 1094.124,
+      "v2_rowmajor_xfeat28_ms": 706.409,
+      "v1_speedup_x": 1.357,
+      "v2_speedup_x": 2.102,
+      "max_diff_v1": 1.11e-16,
+      "max_diff_v2": 1.11e-16
+    }
+  },
+  "p4_agent_friction": {
+    "working_packages_total_warnings": 671,
+    "failed_packages_rate": "8/28 (28.6%)",
+    "friction_items": [
+      {
+        "id": "F1_if_else_scope_drop",
+        "component": "crates/xr-types/src/check.rs",
+        "observed_impact": "20 false-positive XR0301 warnings in 109-line R/ucminf.xr (con <- ... assigned in both branches).",
+        "severity": "High"
+      },
+      {
+        "id": "F2_blind_dot_call_ffi",
+        "component": "crates/xr-types/src/check.rs + xr-mcp",
+        "observed_impact": "5 false-positive XR0301 warnings on valid C symbols AND missed 3-vs-4 rho arity mismatch causing a runtime segfault.",
+        "severity": "Critical"
+      },
+      {
+        "id": "F3_script_vs_pkg_exit_code",
+        "component": "crates/xr-cli/src/main.rs vs pkg_cmd.rs",
+        "observed_impact": "xr check <script.xr> exits 1 on style warning XR0409 (;) while package check and xr run exit 0 unless Severity::Error.",
+        "severity": "Medium"
+      },
+      {
+        "id": "F4_port_rejection_28pct",
+        "component": "crates/xr-transpile/src/porter.rs + xr-types",
+        "observed_impact": "8/28 R packages rejected post-port: {'XR0502': 32, 'XR0101': 3, 'XR0503': 3}.",
+        "severity": "High"
+      },
+      {
+        "id": "F5_colon_vs_lt_colon_prior",
+        "component": "crates/xr-syntax (type ascription <:)",
+        "observed_impact": "LLM agents repeatedly emit `:` or `->` before correcting to `<:`, adding extra check-fix turns.",
+        "severity": "Medium"
+      },
+      {
+        "id": "F6_type_erasure_zero_speedup",
+        "component": "crates/xr-transpile",
+        "observed_impact": "Gradual types require agent annotation effort yet transpile erases all types to plain R (1.00x runtime compute).",
+        "severity": "High"
+      }
+    ]
+  }
+}

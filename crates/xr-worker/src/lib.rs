@@ -13,9 +13,7 @@ pub use r_locator::{
     allowed_worker_env_keys, derive_sibling_r_bin, find_r_bin, find_rscript_bin,
     strip_windows_verbatim_prefix,
 };
-pub use session::{
-    RWorkerSession, WorkerBindingInfo, WorkerControlHandle, WorkerEvalReport,
-};
+pub use session::{RWorkerSession, WorkerBindingInfo, WorkerControlHandle, WorkerEvalReport};
 
 /// Runs an R snippet in a clean `R --vanilla --no-echo` subprocess.
 pub fn run_text(r_bin: &Path, text: &str) -> anyhow::Result<Output> {

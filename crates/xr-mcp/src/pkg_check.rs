@@ -172,9 +172,13 @@ pub fn check_package_dir(pkg_dir: &Path) -> anyhow::Result<PackageCheckReport> {
         }
     }
 
+    let c_abi = crate::ffi_c_abi::scan_package_c_abi(pkg_dir);
+    let native_and_data =
+        crate::ffi_c_abi::seed_native_and_data_symbols(pkg_dir, &c_abi, ns.as_ref());
+
     let seed_p1 = PackageSeedEnv {
         aliases: Vec::new(),
-        bindings: Vec::new(),
+        bindings: native_and_data.clone(),
         imported_packages: imported_packages.clone(),
         imported_symbols: imported_symbols.clone(),
         extra_package_exports: extra_package_exports.clone(),
@@ -182,7 +186,7 @@ pub fn check_package_dir(pkg_dir: &Path) -> anyhow::Result<PackageCheckReport> {
     };
 
     let mut all_aliases: Vec<(String, XrType)> = Vec::new();
-    let mut all_bindings: Vec<(String, XrType)> = Vec::new();
+    let mut all_bindings: Vec<(String, XrType)> = native_and_data;
     let mut def_origins: BTreeMap<String, Vec<String>> = BTreeMap::new();
 
     for f in &files {
@@ -241,6 +245,36 @@ pub fn check_package_dir(pkg_dir: &Path) -> anyhow::Result<PackageCheckReport> {
             &bound_names,
         ));
         check_r_file_pkg_refs(f, desc.as_ref(), &lib_exports, &mut diagnostics);
+        crate::ffi_c_abi::check_ffi_calls_in_program(
+            &f.rel_path,
+            &f.source,
+            &f.prog,
+            desc.as_ref(),
+            ns.as_ref(),
+            &c_abi,
+            &mut diagnostics,
+        );
+    }
+
+    if let Some(ref nsf) = ns
+        && c_abi.has_registration_table
+    {
+        let ns_idx = SourceLineIndex::new(&ns_raw);
+        for udl in &nsf.use_dyn_libs {
+            for sym in &udl.symbols {
+                if !c_abi.entries.contains_key(sym) {
+                    diagnostics.push(pkg_diag(
+                        "XR0505",
+                        Severity::Error,
+                        "NAMESPACE",
+                        &ns_idx,
+                        udl.line,
+                        Some(sym.clone()),
+                        format!("NAMESPACE useDynLib() lists '{sym}' which is not in src/ R_CallMethodDef[]"),
+                    ));
+                }
+            }
+        }
     }
 
     let exported_symbols = if let Some(ref nsf) = ns {
@@ -553,14 +587,24 @@ fn collect_pkg_refs(
                 }
             }
         }
-        HirExprKind::Assign { value, .. } | HirExprKind::Unary { expr: value, .. } => {
+        HirExprKind::Assign { value, .. }
+        | HirExprKind::SuperAssign { value, .. }
+        | HirExprKind::Unary { expr: value, .. }
+        | HirExprKind::Return(Some(value)) => {
             collect_pkg_refs(prog, *value, source, out);
         }
-        HirExprKind::Binary { lhs, rhs, .. } | HirExprKind::Pipe { lhs, rhs, .. } => {
+        HirExprKind::Binary { lhs, rhs, .. }
+        | HirExprKind::Pipe { lhs, rhs, .. }
+        | HirExprKind::While {
+            cond: lhs,
+            body: rhs,
+        } => {
             collect_pkg_refs(prog, *lhs, source, out);
             collect_pkg_refs(prog, *rhs, source, out);
         }
-        HirExprKind::Function { body, .. } => collect_pkg_refs(prog, *body, source, out),
+        HirExprKind::Function { body, .. } | HirExprKind::Repeat { body } => {
+            collect_pkg_refs(prog, *body, source, out)
+        }
         HirExprKind::If {
             cond,
             then_branch,
@@ -598,6 +642,9 @@ fn collect_pkg_refs(
         | HirExprKind::Literal(_)
         | HirExprKind::Placeholder
         | HirExprKind::FormulaLit { .. }
+        | HirExprKind::Break
+        | HirExprKind::Next
+        | HirExprKind::Return(None)
         | HirExprKind::Dynamic => {}
     }
 }

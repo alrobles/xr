@@ -19,7 +19,9 @@ pub use lockfile::{LockedPackage, XrLockfile};
 pub use manifest::{DependencySpec, ProjectSection, XrProjectManifest};
 pub use porter::{PortReport, port_r_package};
 pub use r_install::{RLibCompileReport, compile_materialized_r_library};
-pub use r_metadata::{BASE_R_PACKAGES, DescriptionFile, NamespaceFile, resolve_r_source_files};
+pub use r_metadata::{
+    BASE_R_PACKAGES, DescriptionFile, NamespaceFile, NamespaceUseDynLib, resolve_r_source_files,
+};
 pub use registry::{
     RegistryIndex, RegistryPackageVersion, XranClient, build_dual_xran_tarball, default_cas_dir,
     ensure_pkg_allowed, normalize_pkg_query, resolve_manifest_to_lockfile,

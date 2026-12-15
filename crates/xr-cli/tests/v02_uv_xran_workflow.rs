@@ -54,11 +54,12 @@ fn port_build_tarball_file_registry_add_sync_and_check_stub() {
     // Replace auto-stub with strictly typed stub to prove typechecking flows through XRAN
     fs::write(
         ported.join("inst").join("stubs").join("demopkg.xr.d.xr"),
-        "demo_add <- function(x: Numeric!na, y: Numeric = 1) Numeric { x + y }\n",
+        "demo_add <- function(x: Numeric!na, y: Numeric = 1): Numeric { x + y }\n",
     )
     .expect("typed stub");
 
-    let (pkg_name, version, tb_bytes) = build_dual_xran_tarball(&ported).expect("build dual tarball");
+    let (pkg_name, version, tb_bytes) =
+        build_dual_xran_tarball(&ported).expect("build dual tarball");
     assert_eq!(pkg_name, "demopkg.xr");
     assert_eq!(version, "0.1.0");
 
@@ -169,5 +170,59 @@ fn port_build_tarball_file_registry_add_sync_and_check_stub() {
         .args(["check", bad_script.to_str().unwrap()])
         .output()
         .expect("check bad");
-    assert!(!chk_bad.status.success(), "expected bad.xr to fail typecheck");
+    assert!(
+        !chk_bad.status.success(),
+        "expected bad.xr to fail typecheck"
+    );
+}
+
+#[test]
+fn xr_check_deny_warnings_and_unbounded_lint_fix() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let warn_file = tmp.path().join("warn.xr");
+    fs::write(&warn_file, "x <- unknown_warn_var + 1\n").expect("write warn.xr");
+
+    let chk_default = Command::new(xr_bin())
+        .args(["check", warn_file.to_str().unwrap()])
+        .output()
+        .expect("check default");
+    assert!(
+        chk_default.status.success(),
+        "expected warning-only file to exit 0 without --deny-warnings: {}",
+        String::from_utf8_lossy(&chk_default.stdout)
+    );
+
+    let chk_deny = Command::new(xr_bin())
+        .args(["check", "--deny-warnings", warn_file.to_str().unwrap()])
+        .output()
+        .expect("check deny-warnings");
+    assert!(
+        !chk_deny.status.success(),
+        "expected warning-only file to exit 1 with --deny-warnings"
+    );
+
+    // 7 MachineApplicable XR0005 fixes (> old 4-fix cap) repaired in one invocation
+    let fix_file = tmp.path().join("many_fixes.xr");
+    let mut fix_src = String::new();
+    for i in 0..7 {
+        fix_src.push_str(&format!("v{i}: Numeric <- {i}.0\n"));
+    }
+    fs::write(&fix_file, &fix_src).expect("write many_fixes.xr");
+
+    let lint_fix = Command::new(xr_bin())
+        .args(["lint", "--fix", fix_file.to_str().unwrap()])
+        .output()
+        .expect("lint --fix");
+    assert!(
+        lint_fix.status.success(),
+        "xr lint --fix failed: {}",
+        String::from_utf8_lossy(&lint_fix.stderr)
+    );
+    let after = fs::read_to_string(&fix_file).expect("read fixed");
+    for i in 0..7 {
+        assert!(
+            after.contains(&format!("v{i} <: Numeric <- {i}.0")),
+            "expected v{i} to be fixed, got:\n{after}"
+        );
+    }
 }

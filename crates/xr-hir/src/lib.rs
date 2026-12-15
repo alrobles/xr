@@ -8,7 +8,7 @@ pub use hir::{
     ExprId, HirBinOp, HirCallArg, HirExpr, HirExprKind, HirLitKind, HirParam, HirProgram, HirStmt,
     HirTypeExpr, HirUnOp,
 };
-pub use lower::lower_program;
+pub use lower::{lower_program, normalize_ident};
 
 use bumpalo::Bump;
 use xr_syntax::{RSyntaxKind, RSyntaxNode, TextRange, is_xr_extension_kind};

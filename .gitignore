@@ -2,5 +2,6 @@
 /dist/
 /refs/
 /.didal_runs/
+__pycache__/
 *.tmp
 .DS_Store

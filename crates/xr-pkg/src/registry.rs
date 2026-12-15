@@ -151,7 +151,8 @@ impl XranClient {
 
         let bytes = if let Some(dir) = self.base_url.strip_prefix("file://") {
             let src = Path::new(dir).join(&pkg.tarball_path);
-            fs::read(&src).with_context(|| format!("failed to read mirror tarball {}", src.display()))?
+            fs::read(&src)
+                .with_context(|| format!("failed to read mirror tarball {}", src.display()))?
         } else {
             let url = format!(
                 "{}/api/v1/packages/{}/{}/tarball",

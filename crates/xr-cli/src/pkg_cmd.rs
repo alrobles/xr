@@ -9,7 +9,7 @@ use anyhow::{Context, bail};
 use xr_diagnostic::{Severity, render_human};
 use xr_mcp::check_source_in_project;
 use xr_pkg::{
-    CasStore, DependencySpec, ProjectSection, XranClient, XrLockfile, XrProjectManifest,
+    CasStore, DependencySpec, ProjectSection, XrLockfile, XrProjectManifest, XranClient,
     build_dual_xran_tarball, compile_materialized_r_library, default_cas_dir, ensure_pkg_allowed,
     materialize_offline_library, normalize_pkg_query, port_r_package, resolve_manifest_to_lockfile,
 };
@@ -17,7 +17,11 @@ use xr_transpile::transpile_xr_to_r;
 
 pub const DEFAULT_XRAN_URL: &str = "http://127.0.0.1:8788";
 
-pub fn cmd_init(dir: &Path, name: Option<&str>, registry: Option<&str>) -> anyhow::Result<ExitCode> {
+pub fn cmd_init(
+    dir: &Path,
+    name: Option<&str>,
+    registry: Option<&str>,
+) -> anyhow::Result<ExitCode> {
     fs::create_dir_all(dir)?;
     let toml_path = dir.join("xr.toml");
     if toml_path.exists() {
@@ -42,7 +46,10 @@ pub fn cmd_init(dir: &Path, name: Option<&str>, registry: Option<&str>) -> anyho
         dependencies: BTreeMap::new(),
     };
     fs::write(&toml_path, manifest.to_toml_pretty()?)?;
-    println!("Initialized xr project `{proj_name}` at {}", toml_path.display());
+    println!(
+        "Initialized xr project `{proj_name}` at {}",
+        toml_path.display()
+    );
     Ok(ExitCode::SUCCESS)
 }
 
@@ -101,10 +108,9 @@ pub fn cmd_add(
             .clone(),
     };
 
-    manifest.dependencies.insert(
-        pkg.clone(),
-        DependencySpec::Simple(chosen.version.clone()),
-    );
+    manifest
+        .dependencies
+        .insert(pkg.clone(), DependencySpec::Simple(chosen.version.clone()));
     fs::write(&toml_path, manifest.to_toml_pretty()?)?;
     println!("Added {pkg}@{} to {}", chosen.version, toml_path.display());
 
@@ -187,11 +193,7 @@ fn lock_and_sync(
     Ok((lock, compiled))
 }
 
-pub fn cmd_publish(
-    pkg_dir: &Path,
-    registry: &str,
-    token_env: &str,
-) -> anyhow::Result<ExitCode> {
+pub fn cmd_publish(pkg_dir: &Path, registry: &str, token_env: &str) -> anyhow::Result<ExitCode> {
     let (pkg, ver, bytes) = build_dual_xran_tarball(pkg_dir)?;
     let client = XranClient::new(registry)?;
     let entry = client.publish_tarball_bytes(&bytes, token_env)?;
@@ -230,11 +232,7 @@ pub fn cmd_search(query: Option<&str>, registry: &str) -> anyhow::Result<ExitCod
     Ok(ExitCode::SUCCESS)
 }
 
-pub fn cmd_port(
-    src_dir: &Path,
-    out_dir: &Path,
-    name: Option<&str>,
-) -> anyhow::Result<ExitCode> {
+pub fn cmd_port(src_dir: &Path, out_dir: &Path, name: Option<&str>) -> anyhow::Result<ExitCode> {
     let rep = port_r_package(src_dir, out_dir, name)?;
     println!(
         "xr port OK: {} -> {} ({} .R -> .xr, {} stub symbol(s)) at {}",
@@ -247,13 +245,13 @@ pub fn cmd_port(
     Ok(ExitCode::SUCCESS)
 }
 
-pub fn cmd_run(script: &Path, args: &[String]) -> anyhow::Result<ExitCode> {
+pub fn cmd_run(script: &Path, deny_warnings: bool, args: &[String]) -> anyhow::Result<ExitCode> {
     let source = fs::read_to_string(script)
         .with_context(|| format!("failed to read {}", script.display()))?;
     let (diags, _) = check_source_in_project(script, &source, 1);
     let mut has_err = false;
     for d in &diags {
-        if d.severity == Severity::Error {
+        if d.severity == Severity::Error || (deny_warnings && d.severity == Severity::Warning) {
             has_err = true;
         }
         eprintln!("{}", render_human(d, &source));
@@ -286,8 +284,13 @@ pub fn cmd_run(script: &Path, args: &[String]) -> anyhow::Result<ExitCode> {
         .into_temp_path();
     fs::write(&tmp_path, format!("{lib_preamble}{r_body}"))?;
 
-    let rscript_bin = xr_worker::find_rscript_bin()
-        .unwrap_or_else(|| PathBuf::from(if cfg!(windows) { "Rscript.exe" } else { "Rscript" }));
+    let rscript_bin = xr_worker::find_rscript_bin().unwrap_or_else(|| {
+        PathBuf::from(if cfg!(windows) {
+            "Rscript.exe"
+        } else {
+            "Rscript"
+        })
+    });
     let status = Command::new(rscript_bin)
         .arg("--vanilla")
         .arg(&tmp_path)

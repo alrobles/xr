@@ -44,11 +44,26 @@ fn lower_stmt_list(prog: &mut HirProgram, list_node: &RSyntaxNode) -> Vec<HirStm
     out
 }
 
+/// Normalizes an R identifier or operator token by stripping surrounding backticks.
+#[must_use]
+pub fn normalize_ident(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if trimmed.len() >= 2 && trimmed.starts_with('`') && trimmed.ends_with('`') {
+        trimmed[1..trimmed.len() - 1].replace("``", "`")
+    } else {
+        trimmed.to_string()
+    }
+}
+
+fn normalize_node_ident(node: &RSyntaxNode) -> String {
+    normalize_ident(&node.text_trimmed().to_string())
+}
+
 fn lower_expr(prog: &mut HirProgram, node: &RSyntaxNode) -> ExprId {
     let range = node.text_trimmed_range();
     match node.kind() {
         RSyntaxKind::R_IDENTIFIER => {
-            let name = node.text_trimmed().to_string();
+            let name = normalize_node_ident(node);
             let kind = if name == "_" {
                 HirExprKind::Placeholder
             } else {
@@ -109,6 +124,10 @@ fn lower_expr(prog: &mut HirProgram, node: &RSyntaxNode) -> ExprId {
         RSyntaxKind::R_FUNCTION_DEFINITION => lower_function(prog, node, range),
         RSyntaxKind::R_IF_STATEMENT => lower_if(prog, node, range),
         RSyntaxKind::R_FOR_STATEMENT => lower_for(prog, node, range),
+        RSyntaxKind::R_WHILE_STATEMENT => lower_while(prog, node, range),
+        RSyntaxKind::R_REPEAT_STATEMENT => lower_repeat(prog, node, range),
+        RSyntaxKind::R_BREAK_EXPRESSION => prog.alloc_expr(range, HirExprKind::Break),
+        RSyntaxKind::R_NEXT_EXPRESSION => prog.alloc_expr(range, HirExprKind::Next),
         RSyntaxKind::R_EXTRACT_EXPRESSION => lower_extract(prog, node, range),
         RSyntaxKind::R_NAMESPACE_EXPRESSION => lower_namespace(prog, node, range),
         RSyntaxKind::R_CALL => lower_call(prog, node, range),
@@ -199,12 +218,12 @@ fn lower_binary(prog: &mut HirProgram, node: &RSyntaxNode, range: TextRange) -> 
     let rhs = lower_expr(prog, &rhs_node);
 
     match op_kind {
-        Some(RSyntaxKind::ASSIGN | RSyntaxKind::EQUAL | RSyntaxKind::SUPER_ASSIGN) => {
+        Some(RSyntaxKind::ASSIGN | RSyntaxKind::EQUAL) => {
             if lhs_node.kind() == RSyntaxKind::R_IDENTIFIER {
                 prog.alloc_expr(
                     range,
                     HirExprKind::Assign {
-                        target: lhs_node.text_trimmed().to_string(),
+                        target: normalize_node_ident(&lhs_node),
                         target_range: lhs_node.text_trimmed_range(),
                         ascribed: None,
                         value: rhs,
@@ -222,6 +241,69 @@ fn lower_binary(prog: &mut HirProgram, node: &RSyntaxNode, range: TextRange) -> 
                         value: rhs,
                     },
                 )
+            } else {
+                prog.alloc_expr(
+                    range,
+                    HirExprKind::Binary {
+                        op: HirBinOp::Other,
+                        lhs,
+                        rhs,
+                    },
+                )
+            }
+        }
+        Some(RSyntaxKind::SUPER_ASSIGN) => {
+            if lhs_node.kind() == RSyntaxKind::R_IDENTIFIER {
+                prog.alloc_expr(
+                    range,
+                    HirExprKind::SuperAssign {
+                        target: normalize_node_ident(&lhs_node),
+                        target_range: lhs_node.text_trimmed_range(),
+                        value: rhs,
+                    },
+                )
+            } else if lhs_node.kind() == RSyntaxKind::R_EXTRACT_EXPRESSION
+                && let Some((base_id, column, col_range)) = extract_dollar_parts(prog, &lhs_node)
+            {
+                prog.alloc_expr(
+                    range,
+                    HirExprKind::AssignColumn {
+                        base: base_id,
+                        column,
+                        col_range,
+                        value: rhs,
+                    },
+                )
+            } else {
+                prog.alloc_expr(
+                    range,
+                    HirExprKind::Binary {
+                        op: HirBinOp::Other,
+                        lhs,
+                        rhs,
+                    },
+                )
+            }
+        }
+        Some(RSyntaxKind::ASSIGN_RIGHT | RSyntaxKind::SUPER_ASSIGN_RIGHT) => {
+            if rhs_node.kind() == RSyntaxKind::R_IDENTIFIER {
+                let target = normalize_node_ident(&rhs_node);
+                let target_range = rhs_node.text_trimmed_range();
+                let kind = if op_kind == Some(RSyntaxKind::SUPER_ASSIGN_RIGHT) {
+                    HirExprKind::SuperAssign {
+                        target,
+                        target_range,
+                        value: lhs,
+                    }
+                } else {
+                    HirExprKind::Assign {
+                        target,
+                        target_range,
+                        ascribed: None,
+                        value: lhs,
+                    }
+                };
+                prog.alloc_expr(range, kind)
             } else {
                 prog.alloc_expr(
                     range,
@@ -348,7 +430,7 @@ fn lower_local_bind(prog: &mut HirProgram, node: &RSyntaxNode, range: TextRange)
     for child in node.children() {
         match child.kind() {
             RSyntaxKind::R_IDENTIFIER if target.is_empty() => {
-                target = child.text_trimmed().to_string();
+                target = normalize_node_ident(&child);
                 target_range = child.text_trimmed_range();
             }
             RSyntaxKind::XR_TYPE_ANNOTATION => {
@@ -422,7 +504,7 @@ fn lower_param(prog: &mut HirProgram, node: &RSyntaxNode) -> HirParam {
     for child in node.children() {
         match child.kind() {
             RSyntaxKind::R_IDENTIFIER | RSyntaxKind::R_DOT_DOT_I => {
-                name = child.text_trimmed().to_string();
+                name = normalize_node_ident(&child);
                 name_range = child.text_trimmed_range();
             }
             RSyntaxKind::R_DOTS => {
@@ -486,7 +568,7 @@ fn lower_for(prog: &mut HirProgram, node: &RSyntaxNode, range: TextRange) -> Exp
             RSyntaxKind::R_IDENTIFIER | RSyntaxKind::R_DOTS | RSyntaxKind::R_DOT_DOT_I
                 if var.is_empty() =>
             {
-                var = child.text_trimmed().to_string();
+                var = normalize_node_ident(&child);
             }
             RSyntaxKind::XR_TYPE_ANNOTATION => {
                 var_type = extract_type_from_annotation(&child);
@@ -513,6 +595,28 @@ fn lower_for(prog: &mut HirProgram, node: &RSyntaxNode, range: TextRange) -> Exp
             body,
         },
     )
+}
+
+fn lower_while(prog: &mut HirProgram, node: &RSyntaxNode, range: TextRange) -> ExprId {
+    let mut children = node.children();
+    let cond = children
+        .next()
+        .map(|c| lower_expr(prog, &c))
+        .unwrap_or_else(|| prog.alloc_expr(range, HirExprKind::Dynamic));
+    let body = children
+        .next()
+        .map(|c| lower_expr(prog, &c))
+        .unwrap_or_else(|| prog.alloc_expr(range, HirExprKind::Dynamic));
+    prog.alloc_expr(range, HirExprKind::While { cond, body })
+}
+
+fn lower_repeat(prog: &mut HirProgram, node: &RSyntaxNode, range: TextRange) -> ExprId {
+    let body = node
+        .children()
+        .next()
+        .map(|c| lower_expr(prog, &c))
+        .unwrap_or_else(|| prog.alloc_expr(range, HirExprKind::Dynamic));
+    prog.alloc_expr(range, HirExprKind::Repeat { body })
 }
 
 fn extract_dollar_parts(
@@ -614,6 +718,13 @@ fn lower_call(prog: &mut HirProgram, node: &RSyntaxNode, range: TextRange) -> Ex
     let callee = callee_node
         .map(|n| lower_expr(prog, &n))
         .unwrap_or_else(|| prog.alloc_expr(range, HirExprKind::Dynamic));
+    if type_args.is_empty()
+        && let HirExprKind::Ident(ref name) = prog.expr(callee).kind
+        && name == "return"
+    {
+        let ret_val = args.first().and_then(|a| a.value);
+        return prog.alloc_expr(range, HirExprKind::Return(ret_val));
+    }
     prog.alloc_expr(
         range,
         HirExprKind::Call {
@@ -669,7 +780,7 @@ fn lower_arg_list(prog: &mut HirProgram, arg_list: &RSyntaxNode) -> Vec<HirCallA
         for ch in arg.children() {
             if ch.kind() == RSyntaxKind::R_ARGUMENT_NAME_CLAUSE {
                 if let Some(n) = ch.children().next() {
-                    name = Some(n.text_trimmed().to_string());
+                    name = Some(normalize_node_ident(&n));
                     name_range = Some(n.text_trimmed_range());
                 }
             } else {

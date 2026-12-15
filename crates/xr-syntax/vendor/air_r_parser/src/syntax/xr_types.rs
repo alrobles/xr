@@ -49,6 +49,25 @@ pub(crate) fn parse_function_return_and_body(p: &mut RParser) {
             ));
             let _ = parse_expression(p, BindingPower::LOWEST, BinaryEqualsAssign::Allow);
         }
+    } else if p.at(T![->]) || p.at(T![<:]) {
+        let found = if p.at(T![->]) { "->" } else { "<:" };
+        p.error(p.err_builder(
+            format!("[XR0005] Use ':' instead of '{found}' for function return type annotation"),
+            p.cur_range(),
+        ));
+        let ann = p.start();
+        p.bump_any();
+        parse_type_expr(p, NewlinePolicy::Allow);
+        ann.complete(p, XR_TYPE_ANNOTATION);
+        if p.at(T!['{']) {
+            parse_braced_statements(p);
+        } else {
+            p.error(p.err_builder(
+                "[XR0003] Return type annotation requires a braced '{ ... }' function body",
+                p.cur_range(),
+            ));
+            let _ = parse_expression(p, BindingPower::LOWEST, BinaryEqualsAssign::Allow);
+        }
     } else {
         crate::syntax::body::parse_body_expression(p)
             .or_add_diagnostic(p, diagnostics::expected_function_body);

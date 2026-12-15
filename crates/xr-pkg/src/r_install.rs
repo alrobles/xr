@@ -65,8 +65,8 @@ pub fn compile_materialized_r_library(
         let stage_pkg = stage.path().join(&pkg.name);
         copy_dir_writable(&pkg_dir, &stage_pkg)?;
 
-        let r_bin = xr_worker::find_r_bin()
-            .context("R binary not found; install R or set XR_R_BIN")?;
+        let r_bin =
+            xr_worker::find_r_bin().context("R binary not found; install R or set XR_R_BIN")?;
         let mut cmd = Command::new(r_bin);
         cmd.env_clear();
         for key in xr_worker::allowed_worker_env_keys() {

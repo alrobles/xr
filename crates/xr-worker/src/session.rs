@@ -540,7 +540,8 @@ impl RWorkerSession {
         self.next_req_id += 1;
         let encoded = hex::encode(payload.as_bytes());
         let stdin = self.stdin.as_mut().context("xr-worker stdin closed")?;
-        if let Err(err) = writeln!(stdin, "{cmd}\t{req_id}\t{encoded}").and_then(|()| stdin.flush()) {
+        if let Err(err) = writeln!(stdin, "{cmd}\t{req_id}\t{encoded}").and_then(|()| stdin.flush())
+        {
             self.stdin.take();
             return Err(err.into());
         }

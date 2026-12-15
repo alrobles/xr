@@ -34,10 +34,7 @@ pub fn port_r_package(
         .package
         .clone()
         .context("DESCRIPTION missing Package field")?;
-    let pkg_version = desc
-        .version
-        .clone()
-        .unwrap_or_else(|| "0.1.0".to_string());
+    let pkg_version = desc.version.clone().unwrap_or_else(|| "0.1.0".to_string());
     ensure_pkg_allowed(&orig_pkg)?;
 
     let target_pkg = match target_name_override {
@@ -217,7 +214,10 @@ fn rewrite_namespace_dynlib(raw: &str, orig_pkg: &str, target_pkg: &str) -> Stri
     if orig_pkg == target_pkg {
         return raw.to_string();
     }
-    raw.replace(&format!("useDynLib({orig_pkg}"), &format!("useDynLib({target_pkg}"))
+    raw.replace(
+        &format!("useDynLib({orig_pkg}"),
+        &format!("useDynLib({target_pkg}"),
+    )
 }
 
 fn rewrite_r_init_symbol(src_dir: &Path, orig_pkg: &str, target_pkg: &str) -> anyhow::Result<()> {

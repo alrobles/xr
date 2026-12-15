@@ -305,6 +305,12 @@ const EXPLAIN_TEMPLATES: &[ExplainTemplate] = &[
         remediation: "Re-encode the file as UTF-8 and strip any BOM or non-UTF-8 byte sequences.",
     },
     ExplainTemplate {
+        code: "XR0005",
+        title: "Wrong type annotation operator",
+        summary: "Use '<:' for local typed bindings ('x <: Numeric <- 1') and ':' for function parameters and return types ('function(x: Numeric): Numeric').",
+        remediation: "Replace ':' with '<:' on local bindings, or replace '<:' / '->' with ':' in function signatures.",
+    },
+    ExplainTemplate {
         code: "XR0101",
         title: "Primitive type mismatch",
         summary: "The expression has type '{found}' where '{expected}' was required.",
@@ -327,6 +333,12 @@ const EXPLAIN_TEMPLATES: &[ExplainTemplate] = &[
         title: "Ambiguous search-path shadowing",
         summary: "'{symbol}' resolves to different bindings depending on library() order on the dynamic search path.",
         remediation: "Qualify the symbol with 'pkg::symbol' or pin the intended package order; certainty: {certainty}.",
+    },
+    ExplainTemplate {
+        code: "XR0106",
+        title: "Unknown type name in xr annotation",
+        summary: "Type '{found}' is not a known built-in xr type or declared type alias.",
+        remediation: "Use a valid xr type (Numeric, Integer, Logical, Character, DataFrame, Matrix, Formula, Scoped, Dynamic) or declare a 'type' alias.",
     },
     ExplainTemplate {
         code: "XR0201",
@@ -417,6 +429,12 @@ const EXPLAIN_TEMPLATES: &[ExplainTemplate] = &[
         title: "Duplicate top-level package symbol or lockfile drift",
         summary: "Symbol '{symbol}' is defined at top level in multiple R/ files or xr.lock failed validation.",
         remediation: "Keep a single canonical definition per top-level package symbol and verify xr.lock.",
+    },
+    ExplainTemplate {
+        code: "XR0505",
+        title: "Native .Call() C ABI or NAMESPACE registration mismatch",
+        summary: "Native .Call('{symbol}') disagrees with src/ R_CallMethodDef[] (expected {expected} arg(s), found {found}) or lacks useDynLib() in NAMESPACE.",
+        remediation: "Match the exact registered C symbol name and SEXP arity in src/init.c and declare useDynLib(<pkg>, .registration = TRUE) in NAMESPACE.",
     },
 ];
 

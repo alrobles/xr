@@ -7,7 +7,7 @@ use xr_hir::lower_program;
 use xr_syntax::{RParserOptions, parse};
 use xr_types::{PackageSeedEnv, XrType, check_program_with_package_env};
 
-/// Discover the nearest ancestor directory containing `xr.toml` or `.xr/library`.
+/// Discover the nearest ancestor directory containing `xr.toml`, `DESCRIPTION`, or `.xr/library`.
 #[must_use]
 pub fn find_project_root_for_file(file: &Path) -> Option<PathBuf> {
     let abs = fs::canonicalize(file).unwrap_or_else(|_| file.to_path_buf());
@@ -17,7 +17,10 @@ pub fn find_project_root_for_file(file: &Path) -> Option<PathBuf> {
         abs.parent()
     };
     while let Some(dir) = cur {
-        if dir.join("xr.toml").is_file() || dir.join(".xr").join("library").is_dir() {
+        if dir.join("xr.toml").is_file()
+            || dir.join("DESCRIPTION").is_file()
+            || dir.join(".xr").join("library").is_dir()
+        {
             return Some(dir.to_path_buf());
         }
         cur = dir.parent();

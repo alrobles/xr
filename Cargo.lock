@@ -2155,8 +2155,11 @@ dependencies = [
  "anyhow",
  "proptest",
  "tempfile",
+ "xr-diagnostic",
+ "xr-mcp",
  "xr-oracle-harness",
  "xr-syntax",
+ "xr-worker",
 ]
 
 [[package]]

@@ -307,7 +307,12 @@ mod tests {
     #[test]
     fn derives_sibling_r_bin_inside_spanish_utf8_path() {
         let tmp = tempfile::tempdir().unwrap();
-        let bin = tmp.path().join("María José").join("R-4.4.2").join("bin").join("x64");
+        let bin = tmp
+            .path()
+            .join("María José")
+            .join("R-4.4.2")
+            .join("bin")
+            .join("x64");
         fs::create_dir_all(&bin).unwrap();
         let rscript = bin.join("Rscript.exe");
         let r_exe = bin.join("R.exe");

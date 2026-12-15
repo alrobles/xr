@@ -2,6 +2,7 @@
 
 use rustc_hash::FxHashMap;
 use xr_hir::{ExprId, HirCallArg, HirExprKind, HirProgram};
+use xr_syntax::TextRange;
 
 use crate::checker::Checker;
 use crate::types::{FnSig, RowSchema, XrType};
@@ -339,4 +340,248 @@ fn is_call_named(checker: &Checker<'_>, id: ExprId, target: &str) -> bool {
         return name == target;
     }
     false
+}
+
+pub(crate) fn check_pipe(checker: &mut Checker<'_>, lhs: ExprId, rhs: ExprId) -> XrType {
+    let lhs_ty = checker.infer_expr(lhs);
+    let rhs_expr = checker.prog.expr(rhs).clone();
+    match &rhs_expr.kind {
+        HirExprKind::Call { callee, args, .. } => {
+            let mut placeholder_positions = Vec::new();
+            for a in args {
+                if let Some(val) = a.value {
+                    collect_placeholders(checker.prog, val, false, &mut placeholder_positions);
+                }
+            }
+            if placeholder_positions.len() > 1 {
+                for (_, range) in placeholder_positions.iter().skip(1) {
+                    emit_pipe_error(
+                        checker,
+                        *range,
+                        "Multiple '_' placeholders are not allowed in a single '|>' stage",
+                    );
+                }
+                return XrType::Dynamic;
+            }
+            if let Some((nested, range)) = placeholder_positions.first()
+                && *nested
+            {
+                emit_pipe_error(
+                    checker,
+                    *range,
+                    "Nested '_' placeholder is not allowed inside '|>' call arguments",
+                );
+                return XrType::Dynamic;
+            }
+            check_call(checker, *callee, args, Some(&lhs_ty), rhs_expr.range)
+        }
+        HirExprKind::ExtractDollar {
+            base,
+            column,
+            col_range,
+        } => {
+            if matches!(checker.prog.expr(*base).kind, HirExprKind::Placeholder) {
+                checker.check_extract_dollar(&lhs_ty, column, *col_range)
+            } else {
+                checker.infer_expr(rhs)
+            }
+        }
+        _ => checker.infer_expr(rhs),
+    }
+}
+
+fn collect_placeholders(
+    prog: &xr_hir::HirProgram,
+    expr_id: ExprId,
+    is_nested: bool,
+    out: &mut Vec<(bool, TextRange)>,
+) {
+    let expr = prog.expr(expr_id);
+    match &expr.kind {
+        HirExprKind::Placeholder => out.push((is_nested, expr.range)),
+        HirExprKind::ExtractDollar { base, .. } => {
+            collect_placeholders(prog, *base, is_nested, out);
+        }
+        HirExprKind::Subset { base, args, .. } => {
+            collect_placeholders(prog, *base, is_nested, out);
+            for a in args {
+                collect_placeholders(prog, *a, true, out);
+            }
+        }
+        HirExprKind::Call { callee, args, .. } => {
+            collect_placeholders(prog, *callee, true, out);
+            for a in args {
+                if let Some(v) = a.value {
+                    collect_placeholders(prog, v, true, out);
+                }
+            }
+        }
+        HirExprKind::Binary { lhs, rhs, .. } | HirExprKind::Pipe { lhs, rhs, .. } => {
+            collect_placeholders(prog, *lhs, true, out);
+            collect_placeholders(prog, *rhs, true, out);
+        }
+        _ => {}
+    }
+}
+
+pub(crate) fn check_call(
+    checker: &mut Checker<'_>,
+    callee: ExprId,
+    args: &[HirCallArg],
+    pipe_lhs: Option<&XrType>,
+    _call_range: TextRange,
+) -> XrType {
+    let callee_name = match &checker.prog.expr(callee).kind {
+        HirExprKind::Ident(n) => Some(n.clone()),
+        HirExprKind::NamespaceRef { symbol, .. } => Some(symbol.clone()),
+        _ => None,
+    };
+    if matches!(callee_name.as_deref(), Some("library" | "require")) {
+        return handle_library_call(checker, args);
+    }
+    let callee_ty = checker.infer_expr(callee);
+
+    // Two-phase data-mask resolution for `lm` / `subset`
+    let mut validated_formula_against_df = false;
+    let mut saved_mask_env = None;
+    if matches!(callee_name.as_deref(), Some("lm" | "subset")) {
+        let data_ty = resolve_data_arg_type(checker, callee_name.as_deref(), args, pipe_lhs);
+        if let Some(XrType::DataFrame(schema)) = data_ty {
+            validate_formula_columns_against_schema(checker, args, &schema);
+            validated_formula_against_df = true;
+            if callee_name.as_deref() == Some("subset") {
+                saved_mask_env = Some(checker.env.clone());
+                for (col, col_ty) in &schema.fields {
+                    checker.env.insert(col.clone(), col_ty.clone());
+                }
+            }
+        }
+    }
+
+    let mut arg_types = Vec::new();
+    let has_placeholder = args.iter().any(|a| {
+        a.value
+            .is_some_and(|v| matches!(checker.prog.expr(v).kind, HirExprKind::Placeholder))
+    });
+    let mut tvars: FxHashMap<String, XrType> = FxHashMap::default();
+    let scoped_indices = match &callee_ty {
+        XrType::Function(sig) => collect_scoped_param_indices(sig),
+        _ => Vec::new(),
+    };
+    let mut deferred_scoped: Vec<(usize, usize, &HirCallArg)> = Vec::new();
+
+    if let Some(lhs_ty) = pipe_lhs
+        && !has_placeholder
+    {
+        if let XrType::Function(ref sig) = callee_ty
+            && let Some(p0) = sig.params.first()
+        {
+            bind_type_vars_from_arg(&p0.ty, lhs_ty, &mut tvars);
+        }
+        arg_types.push((None, lhs_ty.clone(), checker.prog.expr(callee).range));
+    }
+    let dots_idx = match &callee_ty {
+        XrType::Function(sig) => sig.params.iter().position(|p| p.is_dots),
+        _ => None,
+    };
+    let param_offset = usize::from(pipe_lhs.is_some() && !has_placeholder);
+    for (raw_idx, a) in args.iter().enumerate() {
+        let sig_idx = param_offset + raw_idx;
+        let matched_param_idx = match &callee_ty {
+            XrType::Function(sig) => {
+                if let Some(ref name) = a.name {
+                    sig.params.iter().position(|p| &p.name == name)
+                } else if dots_idx.is_some_and(|d| sig_idx >= d) {
+                    dots_idx
+                } else {
+                    (sig_idx < sig.params.len()).then_some(sig_idx)
+                }
+            }
+            _ => None,
+        };
+        if let Some(p_idx) = matched_param_idx
+            && scoped_indices.contains(&p_idx)
+        {
+            let arg_slot_idx = arg_types.len();
+            deferred_scoped.push((p_idx, arg_slot_idx, a));
+            arg_types.push((a.name.clone(), XrType::Dynamic, a.range));
+            continue;
+        }
+        let ty = match a.value {
+            Some(v) if matches!(checker.prog.expr(v).kind, HirExprKind::Placeholder) => {
+                pipe_lhs.cloned().unwrap_or(XrType::Dynamic)
+            }
+            Some(v)
+                if validated_formula_against_df
+                    && matches!(checker.prog.expr(v).kind, HirExprKind::FormulaLit { .. }) =>
+            {
+                XrType::Formula
+            }
+            Some(v) => checker.infer_expr(v),
+            None => XrType::Dynamic,
+        };
+        if let XrType::Function(ref sig) = callee_ty {
+            let param = if let Some(ref name) = a.name {
+                sig.params.iter().find(|p| &p.name == name)
+            } else if dots_idx.is_some_and(|d| sig_idx >= d) {
+                sig.params.get(dots_idx.expect("dots"))
+            } else {
+                sig.params.get(sig_idx)
+            };
+            if let Some(p) = param {
+                bind_type_vars_from_arg(&p.ty, &ty, &mut tvars);
+            }
+        }
+        arg_types.push((a.name.clone(), ty, a.range));
+    }
+    if let Some(saved) = saved_mask_env {
+        checker.env = saved;
+    }
+    if let XrType::Function(ref sig) = callee_ty {
+        eval_deferred_contract_args(
+            checker,
+            sig,
+            deferred_scoped,
+            &tvars,
+            callee_name.as_deref(),
+            &mut arg_types,
+        );
+    }
+
+    if let XrType::Function(sig) = callee_ty {
+        for (idx, (arg_name, arg_ty, arg_range)) in arg_types.iter().enumerate() {
+            let param = if let Some(name) = arg_name {
+                sig.params.iter().find(|p| &p.name == name)
+            } else if dots_idx.is_some_and(|d| idx >= d) {
+                sig.params.get(dots_idx.expect("dots"))
+            } else {
+                sig.params.get(idx)
+            };
+            if let Some(p) = param
+                && !p.is_dots
+            {
+                let resolved_p = resolve_contract_type(&p.ty, &tvars);
+                checker.emit_assign_mismatch(
+                    &resolved_p,
+                    arg_ty,
+                    *arg_range,
+                    callee_name.as_deref(),
+                );
+            }
+        }
+        if let Some(name) = callee_name.as_deref()
+            && let Some(inferred) =
+                crate::builtins::infer_builtin_call(name, &arg_types, args, checker.prog, pipe_lhs)
+        {
+            return inferred;
+        }
+        return resolve_contract_type(&sig.ret, &tvars);
+    }
+    if let Some(name) = callee_name.as_deref()
+        && let Some(inferred) =
+            crate::builtins::infer_builtin_call(name, &arg_types, args, checker.prog, pipe_lhs)
+    {
+        return inferred;
+    }
+    XrType::Dynamic
 }

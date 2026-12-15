@@ -68,7 +68,23 @@ fn check_binary_lints(
     };
 
     match op.kind() {
+        RSyntaxKind::ASSIGN => {
+            check_colon_local_bind_mistake(&lhs, &op, file, source, document_version, index, diags);
+        }
+        RSyntaxKind::ASSIGN_RIGHT => {
+            check_arrow_local_bind_mistake(
+                &lhs,
+                &rhs,
+                &op,
+                file,
+                source,
+                document_version,
+                index,
+                diags,
+            );
+        }
         RSyntaxKind::EQUAL => {
+            check_colon_local_bind_mistake(&lhs, &op, file, source, document_version, index, diags);
             // `x = 1` top-level or block assignment -> `x <- 1`
             // `air_r_parser` only uses R_BINARY_EXPRESSION for assignment `=` (named args use R_ARGUMENT).
             let span = index.span_for_range(file, op.text_trimmed_range());
@@ -522,4 +538,91 @@ fn make_lint(
             }],
         }],
     )
+}
+
+fn check_colon_local_bind_mistake(
+    lhs: &RSyntaxNode,
+    _assign_op: &xr_syntax::RSyntaxToken,
+    file: &str,
+    source: &str,
+    document_version: u64,
+    index: &SourceLineIndex<'_>,
+    diags: &mut Vec<DiagnosticIr>,
+) {
+    if lhs.kind() != RSyntaxKind::R_BINARY_EXPRESSION {
+        return;
+    }
+    let colon_tok = lhs
+        .children_with_tokens()
+        .filter_map(|e| e.into_token())
+        .find(|t| t.kind() == RSyntaxKind::COLON);
+    let Some(colon) = colon_tok else {
+        return;
+    };
+    let mut children = lhs.children();
+    let (Some(var_node), Some(ty_node)) = (children.next(), children.next()) else {
+        return;
+    };
+    if var_node.kind() != RSyntaxKind::R_IDENTIFIER {
+        return;
+    }
+    let ty_ident = node_text(&ty_node, source)
+        .split(|c: char| !c.is_ascii_alphanumeric() && c != '_')
+        .next()
+        .unwrap_or("");
+    if !crate::lattice::is_probable_type_ident(ty_ident, &rustc_hash::FxHashMap::default()) {
+        return;
+    }
+    let span = index.span_for_range(file, colon.text_trimmed_range());
+    let mut d = make_lint(
+        "XR0005",
+        "Use '<:' instead of ':' for local typed binding (e.g., 'x <: Numeric <- 1')",
+        ty_ident,
+        span.clone(),
+        document_version,
+        "Replace ':' with ' <:'",
+        span,
+        " <:".to_string(),
+    );
+    d.severity = Severity::Error;
+    diags.push(d);
+}
+
+#[allow(clippy::too_many_arguments)]
+fn check_arrow_local_bind_mistake(
+    lhs: &RSyntaxNode,
+    rhs: &RSyntaxNode,
+    arrow_op: &xr_syntax::RSyntaxToken,
+    file: &str,
+    source: &str,
+    document_version: u64,
+    index: &SourceLineIndex<'_>,
+    diags: &mut Vec<DiagnosticIr>,
+) {
+    if lhs.kind() != RSyntaxKind::R_IDENTIFIER || rhs.kind() != RSyntaxKind::R_BINARY_EXPRESSION {
+        return;
+    }
+    let Some(ty_node) = rhs.children().next() else {
+        return;
+    };
+    let ty_ident = node_text(&ty_node, source)
+        .split(|c: char| !c.is_ascii_alphanumeric() && c != '_')
+        .next()
+        .unwrap_or("");
+    if !crate::lattice::is_probable_type_ident(ty_ident, &rustc_hash::FxHashMap::default()) {
+        return;
+    }
+    let span = index.span_for_range(file, arrow_op.text_trimmed_range());
+    let mut d = make_lint(
+        "XR0005",
+        "Use '<:' instead of '->' for local typed binding (e.g., 'x <: Numeric <- 1')",
+        ty_ident,
+        span.clone(),
+        document_version,
+        "Replace '->' with '<:'",
+        span,
+        "<:".to_string(),
+    );
+    d.severity = Severity::Error;
+    diags.push(d);
 }

@@ -5,11 +5,11 @@ use std::panic::{self, AssertUnwindSafe};
 use std::path::Path;
 
 use serde_json::{Value, json};
-use xr_diagnostic::{Certainty, FixApplicability, explain_code, validate_and_apply_fix};
+use xr_diagnostic::explain_code;
 use xr_pkg::XrLockfile;
 use xr_transpile::{build_cran_target, format_xr_source};
 
-use crate::check_source_in_project;
+use crate::{apply_all_machine_fixes, check_source_in_project};
 
 /// Runs the line-delimited JSON-RPC 2.0 MCP server over `stdin`/`stdout`.
 pub fn run_stdio_mcp_server() -> anyhow::Result<()> {
@@ -241,23 +241,7 @@ fn call_tool(name: &str, args: &Value) -> Result<Value, (i64, String)> {
                 .get("source")
                 .and_then(Value::as_str)
                 .ok_or((-32602, "missing 'source'".to_string()))?;
-            let (diags, _) = check_source_in_project(Path::new(file), source, 1);
-            let mut applied = 0usize;
-            let mut current = source.to_string();
-            for d in &diags {
-                if d.facts.certainty != Certainty::ProvenClosedProfile {
-                    continue;
-                }
-                if let Some(fix) = d
-                    .fixes
-                    .iter()
-                    .find(|f| f.applicability == FixApplicability::MachineApplicable)
-                    && let Ok(patched) = validate_and_apply_fix(&current, fix, d.facts.certainty)
-                {
-                    current = patched;
-                    applied += 1;
-                }
-            }
+            let (current, applied) = apply_all_machine_fixes(Path::new(file), source);
             let text = serde_json::to_string_pretty(&json!({
                 "applied_fixes": applied,
                 "source": current,
@@ -370,7 +354,7 @@ mod tests {
         fs::write(proj.join("xr.toml"), "[package]\nname = \"demo\"\n").unwrap();
         fs::write(
             stub_dir.join("fakepkg.d.xr"),
-            "double_val <- function(x <: Numeric) <: Numeric { x * 2 }\n",
+            "double_val <- function(x: Numeric): Numeric { x * 2 }\n",
         )
         .unwrap();
         let script_path = proj.join("R").join("main.xr");

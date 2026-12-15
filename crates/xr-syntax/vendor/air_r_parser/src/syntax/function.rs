@@ -120,6 +120,15 @@ fn parse_parameter(p: &mut RParser) {
 
     if p.at(T![:]) {
         parse_colon_type_annotation(p);
+    } else if p.at(T![<:]) {
+        p.error(p.err_builder(
+            "[XR0005] Use ':' instead of '<:' for parameter type annotation",
+            p.cur_range(),
+        ));
+        let ann = p.start();
+        p.bump(T![<:]);
+        crate::syntax::xr_types::parse_type_expr(p, crate::syntax::xr_types::NewlinePolicy::Allow);
+        ann.complete(p, air_r_syntax::RSyntaxKind::XR_TYPE_ANNOTATION);
     }
 
     if p.at(T![=]) {
