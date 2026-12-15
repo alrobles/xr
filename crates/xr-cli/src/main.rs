@@ -1,5 +1,6 @@
 //! `xr` (Extended R) single-binary CLI entrypoint (MIT, 0% libR).
 
+mod daemon;
 mod pkg_cmd;
 mod repl;
 
@@ -26,6 +27,14 @@ struct Cli {
 enum OutputFormat {
     Human,
     AgentJson,
+}
+
+#[derive(Debug, Subcommand)]
+enum DaemonSubcommand {
+    /// Print daemon status
+    Status,
+    /// Stop the running per-user daemon
+    Stop,
 }
 
 #[derive(Debug, Subcommand)]
@@ -164,13 +173,31 @@ enum Commands {
         #[arg(long)]
         name: Option<String>,
     },
-    /// Typecheck, transpile, and execute an .xr script out-of-process with Rscript
+    /// Typecheck, transpile, and execute an .xr script (isolated by default; --daemon for warm reuse)
     Run {
-        script: PathBuf,
+        script: Option<PathBuf>,
         #[arg(long)]
         deny_warnings: bool,
+        #[arg(long)]
+        daemon: bool,
+        #[arg(long)]
+        daemon_stop: bool,
+        #[arg(long)]
+        no_native: bool,
+        #[arg(long)]
+        plot_out: Option<PathBuf>,
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
         args: Vec<String>,
+    },
+    /// Manage the per-user warm R daemon (`status` / `stop`)
+    Daemon {
+        #[command(subcommand)]
+        action: DaemonSubcommand,
+    },
+    #[command(hide = true)]
+    DaemonServe {
+        #[arg(long)]
+        state_file: PathBuf,
     },
 }
 
@@ -409,8 +436,32 @@ fn run() -> anyhow::Result<ExitCode> {
         Commands::Run {
             script,
             deny_warnings,
+            daemon,
+            daemon_stop,
+            no_native,
+            plot_out,
             args,
-        } => pkg_cmd::cmd_run(&script, deny_warnings, &args),
+        } => {
+            if daemon_stop {
+                return daemon::cmd_daemon_stop();
+            }
+            let script_path = script
+                .as_deref()
+                .context("missing <SCRIPT> path (or pass --daemon-stop)")?;
+            pkg_cmd::cmd_run(
+                script_path,
+                deny_warnings,
+                daemon,
+                no_native,
+                plot_out.as_deref(),
+                &args,
+            )
+        }
+        Commands::Daemon { action } => match action {
+            DaemonSubcommand::Status => daemon::cmd_daemon_status(),
+            DaemonSubcommand::Stop => daemon::cmd_daemon_stop(),
+        },
+        Commands::DaemonServe { state_file } => daemon::cmd_daemon_serve(&state_file),
     }
 }
 

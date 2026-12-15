@@ -30,6 +30,7 @@ pub(crate) fn tier0_env() -> &'static Tier0Env {
         let prog = lower_program(&parsed.syntax());
         let mut checker = Checker::new("<tier0>", TIER0_CORE_DXR, 0, &prog);
         checker.check_stmts(&prog.stmts);
+        crate::native_check::validate_native_program(&mut checker);
         Tier0Env {
             aliases: checker.aliases,
             bindings: checker.env,
@@ -65,6 +66,7 @@ pub fn check_program_with_bindings(
     checker.aliases = base.aliases.clone();
     checker.env = base.bindings.clone();
     checker.check_stmts(&prog.stmts);
+    crate::native_check::validate_native_program(&mut checker);
     let mut seen = Vec::new();
     for stmt in &prog.stmts {
         if let HirStmt::Expr(expr_id) = stmt
@@ -146,7 +148,7 @@ impl<'a> Checker<'a> {
         }
     }
 
-    fn resolve_type_expr(&mut self, ty: &HirTypeExpr) -> XrType {
+    pub(crate) fn resolve_type_expr(&mut self, ty: &HirTypeExpr) -> XrType {
         match ty {
             HirTypeExpr::Null(_) => XrType::Null,
             HirTypeExpr::Nullable { inner, .. } => {

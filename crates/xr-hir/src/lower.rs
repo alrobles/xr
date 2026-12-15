@@ -3,9 +3,12 @@
 use xr_syntax::{RSyntaxKind, RSyntaxNode, SyntaxKind, TextRange};
 
 use crate::hir::{
-    ExprId, HirBinOp, HirCallArg, HirExprKind, HirLitKind, HirParam, HirProgram, HirStmt, HirUnOp,
+    ExprId, HirBinOp, HirExprKind, HirLitKind, HirParam, HirProgram, HirStmt, HirUnOp,
 };
-use crate::lower_types::{extract_type_from_annotation, lower_type_decl, lower_type_expr};
+use crate::lower_types::{
+    extract_type_from_annotation, leading_native_comment_range, lower_arg_list, lower_subset,
+    lower_type_decl, lower_type_expr,
+};
 
 #[must_use]
 pub fn lower_program(root: &RSyntaxNode) -> HirProgram {
@@ -21,25 +24,78 @@ pub fn lower_program(root: &RSyntaxNode) -> HirProgram {
 
 fn lower_stmt_list(prog: &mut HirProgram, list_node: &RSyntaxNode) -> Vec<HirStmt> {
     let mut out = Vec::new();
+    let mut pending_native: Option<TextRange> = None;
     for child in list_node.children() {
+        if let Some(r) = leading_native_comment_range(&child) {
+            if let Some(prev) = pending_native.replace(r) {
+                prog.misplaced_native_attrs.push(prev);
+            }
+        }
         match child.kind() {
             RSyntaxKind::XR_TYPE_DECL => {
-                if let Some(decl) = lower_type_decl(&child) {
-                    out.push(decl);
+                let raw = child.text_trimmed().to_string();
+                if raw.starts_with('@') {
+                    if raw.trim() == "@native" {
+                        if let Some(prev) = pending_native.replace(child.text_trimmed_range()) {
+                            prog.misplaced_native_attrs.push(prev);
+                        }
+                    } else {
+                        if let Some(prev) = pending_native.take() {
+                            prog.misplaced_native_attrs.push(prev);
+                        }
+                        prog.misplaced_native_attrs.push(child.text_trimmed_range());
+                    }
+                } else {
+                    if let Some(prev) = pending_native.take() {
+                        prog.misplaced_native_attrs.push(prev);
+                    }
+                    if let Some(decl) = lower_type_decl(&child) {
+                        out.push(decl);
+                    }
+                }
+            }
+            RSyntaxKind::XR_TYPE_ANNOTATION => {
+                if child.text_trimmed().to_string().trim() == "@native" {
+                    if let Some(prev) = pending_native.replace(child.text_trimmed_range()) {
+                        prog.misplaced_native_attrs.push(prev);
+                    }
                 }
             }
             RSyntaxKind::R_EXPRESSION_STATEMENT => {
                 if let Some(expr_node) = child.children().next() {
                     let id = lower_expr(prog, &expr_node);
+                    if let Some(attr_range) = pending_native.take() {
+                        if let HirExprKind::Assign { value, .. } = &prog.expr(id).kind
+                            && matches!(prog.expr(*value).kind, HirExprKind::Function { .. })
+                        {
+                            prog.native_fns.push((*value, attr_range));
+                        } else {
+                            prog.misplaced_native_attrs.push(attr_range);
+                        }
+                    }
                     out.push(HirStmt::Expr(id));
+                } else if let Some(prev) = pending_native.take() {
+                    prog.misplaced_native_attrs.push(prev);
                 }
             }
             RSyntaxKind::R_EMPTY_STATEMENT => {}
             _ => {
                 let id = lower_expr(prog, &child);
+                if let Some(attr_range) = pending_native.take() {
+                    if let HirExprKind::Assign { value, .. } = &prog.expr(id).kind
+                        && matches!(prog.expr(*value).kind, HirExprKind::Function { .. })
+                    {
+                        prog.native_fns.push((*value, attr_range));
+                    } else {
+                        prog.misplaced_native_attrs.push(attr_range);
+                    }
+                }
                 out.push(HirStmt::Expr(id));
             }
         }
+    }
+    if let Some(r) = pending_native {
+        prog.misplaced_native_attrs.push(r);
     }
     out
 }
@@ -55,11 +111,11 @@ pub fn normalize_ident(raw: &str) -> String {
     }
 }
 
-fn normalize_node_ident(node: &RSyntaxNode) -> String {
+pub(crate) fn normalize_node_ident(node: &RSyntaxNode) -> String {
     normalize_ident(&node.text_trimmed().to_string())
 }
 
-fn lower_expr(prog: &mut HirProgram, node: &RSyntaxNode) -> ExprId {
+pub(crate) fn lower_expr(prog: &mut HirProgram, node: &RSyntaxNode) -> ExprId {
     let range = node.text_trimmed_range();
     match node.kind() {
         RSyntaxKind::R_IDENTIFIER => {
@@ -733,66 +789,4 @@ fn lower_call(prog: &mut HirProgram, node: &RSyntaxNode, range: TextRange) -> Ex
             args,
         },
     )
-}
-
-fn lower_subset(
-    prog: &mut HirProgram,
-    node: &RSyntaxNode,
-    range: TextRange,
-    double_bracket: bool,
-) -> ExprId {
-    let mut children = node.children();
-    let Some(base_node) = children.next() else {
-        return prog.alloc_expr(range, HirExprKind::Dynamic);
-    };
-    let base = lower_expr(prog, &base_node);
-    let mut args = Vec::new();
-    if let Some(sub_args) = children.next()
-        && let Some(arg_list) = sub_args
-            .children()
-            .find(|c| c.kind() == RSyntaxKind::R_ARGUMENT_LIST)
-    {
-        for item in lower_arg_list(prog, &arg_list) {
-            if let Some(val) = item.value {
-                args.push(val);
-            }
-        }
-    }
-    prog.alloc_expr(
-        range,
-        HirExprKind::Subset {
-            base,
-            double_bracket,
-            args,
-        },
-    )
-}
-
-fn lower_arg_list(prog: &mut HirProgram, arg_list: &RSyntaxNode) -> Vec<HirCallArg> {
-    let mut out = Vec::new();
-    for arg in arg_list
-        .children()
-        .filter(|c| c.kind() == RSyntaxKind::R_ARGUMENT)
-    {
-        let mut name = None;
-        let mut name_range = None;
-        let mut value = None;
-        for ch in arg.children() {
-            if ch.kind() == RSyntaxKind::R_ARGUMENT_NAME_CLAUSE {
-                if let Some(n) = ch.children().next() {
-                    name = Some(normalize_node_ident(&n));
-                    name_range = Some(n.text_trimmed_range());
-                }
-            } else {
-                value = Some(lower_expr(prog, &ch));
-            }
-        }
-        out.push(HirCallArg {
-            name,
-            name_range,
-            value,
-            range: arg.text_trimmed_range(),
-        });
-    }
-    out
 }

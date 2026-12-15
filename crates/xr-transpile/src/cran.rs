@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, bail};
 
 use crate::erasure::transpile_xr_to_r;
+use crate::native_lower::transpile_xr_with_native;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CranBuildReport {
@@ -106,17 +107,26 @@ fn copy_pkg_dir(src: &Path, dst: &Path, report: &mut CranBuildReport) -> anyhow:
 
         if path.extension().and_then(|s| s.to_str()) == Some("xr") && !name_str.ends_with(".d.xr") {
             let source = fs::read_to_string(&path)?;
-            let r_code = transpile_xr_to_r(&source).map_err(|errs| {
-                anyhow::anyhow!(
-                    "parse errors in {}: {}",
-                    path.display(),
-                    errs.into_iter()
-                        .map(|e| e.message)
-                        .collect::<Vec<_>>()
-                        .join("; ")
-                )
-            })?;
-            fs::write(target.with_extension("R"), r_code)?;
+            let bundle = transpile_xr_with_native(&source)?;
+            fs::write(target.with_extension("R"), &bundle.r_source)?;
+            if bundle.has_native
+                && let Some(pkg_root) = target.parent().and_then(|p| p.parent())
+            {
+                let src_dir = pkg_root.join("src");
+                fs::create_dir_all(&src_dir)?;
+                fs::write(
+                    src_dir.join("xr_native_kernels.rs"),
+                    &bundle.rust_kernels_rs,
+                )?;
+                fs::write(src_dir.join("xr_native_shim.c"), &bundle.c_shim_c)?;
+                fs::write(src_dir.join("xr_native_c_fallback.c"), &bundle.c_fallback_c)?;
+                if !src_dir.join("Makevars").exists() {
+                    fs::write(src_dir.join("Makevars"), &bundle.makevars)?;
+                }
+                if !src_dir.join("Makevars.win").exists() {
+                    fs::write(src_dir.join("Makevars.win"), &bundle.makevars_win)?;
+                }
+            }
             report.transpiled_files += 1;
         } else {
             fs::copy(&path, &target)?;

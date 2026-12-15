@@ -419,6 +419,12 @@ const EXPLAIN_TEMPLATES: &[ExplainTemplate] = &[
         remediation: "Define '{symbol}' in R/ or remove the stale export/S3method entry from NAMESPACE.",
     },
     ExplainTemplate {
+        code: "XR0405",
+        title: "@native function violates static E2 numeric kernel subset",
+        summary: "@native symbol '{symbol}' requires closed static numeric parameter/return types and forbids Dynamic, Nullable, <<- super-assignment, ifelse(), or NSE calls (eval/substitute/parent.frame).",
+        remediation: "Annotate all parameters and return type as static Numeric/Double/Integer (!na optional) and replace Dynamic/ifelse()/<<- with pure numeric control flow.",
+    },
+    ExplainTemplate {
         code: "XR0503",
         title: "Undeclared package dependency in DESCRIPTION",
         summary: "Package '{symbol}' is referenced via NAMESPACE or R/ sources without being declared in DESCRIPTION Imports/Depends/Suggests.",

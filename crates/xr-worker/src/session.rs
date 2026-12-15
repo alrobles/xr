@@ -66,6 +66,17 @@ options(
   NULL
 }
 
+.xr_plot_state <- new.env(parent = emptyenv())
+.xr_plot_state$opened <- FALSE
+.xr_plot_state$tf <- ""
+options(device = function(...) {
+  tf <- tempfile(pattern = "xr_plot_", fileext = ".svg")
+  grDevices::svg(filename = tf, width = 7, height = 4.6, bg = "#ffffff")
+  grDevices::dev.control(displaylist = "enable")
+  .xr_plot_state$tf <- tf
+  .xr_plot_state$opened <- TRUE
+})
+
 .xr_con <- file("stdin", open = "r")
 while (TRUE) {
   line <- readLines(.xr_con, n = 1L, warn = FALSE)
@@ -81,12 +92,8 @@ while (TRUE) {
     err_msg <- NULL
     out_lines <- character(0)
     svg_text <- ""
-    plot_tf <- tempfile(pattern = "xr_plot_", fileext = ".svg")
-    dev_opened <- tryCatch({
-      svg(filename = plot_tf, width = 7, height = 4.6, bg = "#ffffff")
-      dev.control(displaylist = "enable")
-      TRUE
-    }, error = function(e) FALSE)
+    .xr_plot_state$opened <- FALSE
+    .xr_plot_state$tf <- ""
     res <- tryCatch({
       out_lines <- capture.output({
         exprs <- parse(text = code, keep.source = FALSE)
@@ -113,13 +120,15 @@ while (TRUE) {
       err_msg <<- conditionMessage(e)
       FALSE
     })
-    if (isTRUE(dev_opened)) {
+    if (isTRUE(.xr_plot_state$opened)) {
       has_plot <- tryCatch(!is.null(recordPlot()[[1L]]), error = function(e) FALSE)
       tryCatch(dev.off(), error = function(e) NULL)
-      if (isTRUE(has_plot) && file.exists(plot_tf)) {
-        svg_text <- paste(readLines(plot_tf, warn = FALSE, encoding = "UTF-8"), collapse = "\n")
+      if (isTRUE(has_plot) && nzchar(.xr_plot_state$tf) && file.exists(.xr_plot_state$tf)) {
+        svg_text <- paste(readLines(.xr_plot_state$tf, warn = FALSE, encoding = "UTF-8"), collapse = "\n")
       }
-      if (file.exists(plot_tf)) unlink(plot_tf)
+      if (nzchar(.xr_plot_state$tf) && file.exists(.xr_plot_state$tf)) unlink(.xr_plot_state$tf)
+      .xr_plot_state$opened <- FALSE
+      .xr_plot_state$tf <- ""
     }
     if (isTRUE(res)) {
       cat(sprintf("XR_OK\t%s\t%s\t%s\n", req_id, .xr_hex_encode(paste(out_lines, collapse = "\n")), .xr_hex_encode(svg_text)))
@@ -684,4 +693,34 @@ fn spawn_child(rscript_bin: &Path) -> anyhow::Result<SpawnedWorker> {
         stderr_lines,
         stderr_thread,
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::RWorkerSession;
+
+    #[test]
+    fn lazy_graphics_device_skips_svg_for_non_plots_and_renders_svg_on_plot() {
+        let Ok(mut sess) = RWorkerSession::spawn_from_path() else {
+            return;
+        };
+        let non_plot = sess
+            .eval_cell("c1", "x <- 1 + 1; paste0('devs=', length(dev.list()))")
+            .expect("eval non_plot");
+        assert!(non_plot.plots_svg.is_empty(), "non-plot must not open SVG");
+        assert!(
+            non_plot.stdout.contains("devs=0"),
+            "expected zero open devices, got: {}",
+            non_plot.stdout
+        );
+
+        let with_plot = sess.eval_cell("c2", "plot(1:4, 1:4)").expect("eval plot");
+        assert!(
+            with_plot
+                .plots_svg
+                .first()
+                .is_some_and(|s| s.contains("<svg")),
+            "expected <svg output on plot()"
+        );
+    }
 }

@@ -2,7 +2,8 @@
 
 use xr_syntax::{RSyntaxKind, RSyntaxNode, RSyntaxToken, SyntaxKind, TextRange};
 
-use crate::hir::{HirStmt, HirTypeExpr};
+use crate::hir::{ExprId, HirCallArg, HirExprKind, HirProgram, HirStmt, HirTypeExpr};
+use crate::lower::{lower_expr, normalize_node_ident};
 
 pub(crate) fn lower_type_decl(node: &RSyntaxNode) -> Option<HirStmt> {
     let idents: Vec<RSyntaxToken> = node
@@ -161,4 +162,79 @@ fn lower_row_schema(schema: &RSyntaxNode, range: TextRange) -> HirTypeExpr {
         open_tail,
         range,
     }
+}
+
+pub(crate) fn leading_native_comment_range(node: &RSyntaxNode) -> Option<TextRange> {
+    let first = node.first_token()?;
+    for piece in first.leading_trivia().pieces() {
+        if let Some(comment) = piece.as_comments() {
+            let trimmed = comment.text().trim();
+            if matches!(trimmed, "#@native" | "# @native" | "#' @native") {
+                return Some(comment.text_range());
+            }
+        }
+    }
+    None
+}
+
+pub(crate) fn lower_subset(
+    prog: &mut HirProgram,
+    node: &RSyntaxNode,
+    range: TextRange,
+    double_bracket: bool,
+) -> ExprId {
+    let mut children = node.children();
+    let Some(base_node) = children.next() else {
+        return prog.alloc_expr(range, HirExprKind::Dynamic);
+    };
+    let base = lower_expr(prog, &base_node);
+    let mut args = Vec::new();
+    if let Some(sub_args) = children.next()
+        && let Some(arg_list) = sub_args
+            .children()
+            .find(|c| c.kind() == RSyntaxKind::R_ARGUMENT_LIST)
+    {
+        for item in lower_arg_list(prog, &arg_list) {
+            if let Some(val) = item.value {
+                args.push(val);
+            }
+        }
+    }
+    prog.alloc_expr(
+        range,
+        HirExprKind::Subset {
+            base,
+            double_bracket,
+            args,
+        },
+    )
+}
+
+pub(crate) fn lower_arg_list(prog: &mut HirProgram, arg_list: &RSyntaxNode) -> Vec<HirCallArg> {
+    let mut out = Vec::new();
+    for arg in arg_list
+        .children()
+        .filter(|c| c.kind() == RSyntaxKind::R_ARGUMENT)
+    {
+        let mut name = None;
+        let mut name_range = None;
+        let mut value = None;
+        for ch in arg.children() {
+            if ch.kind() == RSyntaxKind::R_ARGUMENT_NAME_CLAUSE {
+                if let Some(n) = ch.children().next() {
+                    name = Some(normalize_node_ident(&n));
+                    name_range = Some(n.text_trimmed_range());
+                }
+            } else {
+                value = Some(lower_expr(prog, &ch));
+            }
+        }
+        out.push(HirCallArg {
+            name,
+            name_range,
+            value,
+            range: arg.text_trimmed_range(),
+        });
+    }
+    out
 }

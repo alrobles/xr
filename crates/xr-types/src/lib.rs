@@ -6,6 +6,7 @@ pub mod contracts;
 pub mod cran_stubs;
 pub mod lattice;
 pub mod linter;
+pub mod native_check;
 pub mod pkg_env;
 pub mod types;
 

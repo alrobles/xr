@@ -10,6 +10,7 @@ description = "Type erasure and CRAN package emitter (xr build --cran)"
 
 [dependencies]
 anyhow = { workspace = true }
+xr-hir = { workspace = true }
 xr-syntax = { workspace = true }
 
 [dev-dependencies]

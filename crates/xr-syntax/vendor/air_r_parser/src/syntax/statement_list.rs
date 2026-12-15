@@ -4,7 +4,9 @@ use crate::parser::Scope;
 use crate::syntax::binding_power::BindingPower;
 use crate::syntax::expr::parse_expression;
 use crate::syntax::restrictions::BinaryEqualsAssign;
-use crate::syntax::xr_types::{is_type_decl_start, parse_type_decl};
+use crate::syntax::xr_types::{
+    is_native_attr_start, is_type_decl_start, parse_native_attr, parse_type_decl,
+};
 use air_r_syntax::RSyntaxKind;
 use air_r_syntax::RSyntaxKind::R_BOGUS_EXPRESSION;
 use air_r_syntax::RSyntaxKind::R_EMPTY_STATEMENT;
@@ -45,6 +47,10 @@ pub(crate) fn parse_statement_list(p: &mut RParser, close: RSyntaxKind) {
             _ if is_type_decl_start(p) => {
                 statement.abandon(p);
                 let _ = parse_type_decl(p);
+            }
+            _ if is_native_attr_start(p) => {
+                statement.abandon(p);
+                let _ = parse_native_attr(p);
             }
             _ => {
                 match parse_expression(p, BindingPower::LOWEST, BinaryEqualsAssign::Allow) {

@@ -83,6 +83,7 @@ pub fn check_program_with_package_env(
     }
 
     checker.check_stmts(&prog.stmts);
+    crate::native_check::validate_native_program(&mut checker);
 
     let mut seen_bindings = Vec::new();
     let mut seen_aliases = Vec::new();

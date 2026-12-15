@@ -370,3 +370,16 @@ fn expect_closing_angle(p: &mut RParser, policy: NewlinePolicy) {
     }
     p.expect(T![>]);
 }
+
+/// Returns `true` when positioned at `@native` (or `@attr`) in statement position.
+pub(crate) fn is_native_attr_start(p: &mut RParser) -> bool {
+    p.cur() == T![@] && p.nth(1) == IDENT && !p.has_nth_preceding_line_break(1)
+}
+
+/// Parses `@native` in statement position into an erasable `XR_TYPE_DECL` node.
+pub(crate) fn parse_native_attr(p: &mut RParser) -> CompletedMarker {
+    let m = p.start();
+    p.bump(T![@]);
+    p.bump(IDENT);
+    m.complete(p, XR_TYPE_DECL)
+}

@@ -87,3 +87,40 @@ jobs:
           $parsed = $raw | ConvertFrom-Json
           $errors = @($parsed | Where-Object { $_.severity -eq 'error' })
           if ($errors.Count -ne 0) { throw "Expected 0 errors, got $($errors.Count)" }
+      - name: Windows clean non-admin first-attempt & time-to-first-plot (Gate G-E5)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $root = Join-Path $env:USERPROFILE "xr_nonadmin_estudio"
+          $binDir = Join-Path $root "bin"
+          $daemonDir = Join-Path $root "daemon"
+          $projDir = Join-Path $root "projects"
+          New-Item -ItemType Directory -Force -Path $binDir, $daemonDir, $projDir | Out-Null
+          Copy-Item .\target\release\xr.exe (Join-Path $binDir "xr.exe") -Force
+          $xr = Join-Path $binDir "xr.exe"
+          $env:XR_DAEMON_DIR = $daemonDir
+
+          $scripts = @{
+            "sir.xr" = "sir_step <- function(s: Numeric, beta: Numeric) : Numeric { s * beta }`nxs <- 1:20`nplot(xs, sir_step(xs, 0.25), type='l')`n"
+            "bh.xr" = "bh <- function(s: Numeric, a: Numeric) : Numeric { (a * s) / (1 + s) }`ns <- seq(1, 50, by=1)`nplot(s, bh(s, 3.5), type='l')`n"
+            "lm.xr" = "df <- data.frame(x = c(1, 2, 3), y = c(2, 4, 6))`nfit <- lm(y ~ x, data = df)`nplot(df$x, df$y); abline(fit)`n"
+          }
+
+          $ok = 0
+          foreach ($kv in $scripts.GetEnumerator()) {
+            $f = Join-Path $projDir $kv.Key
+            $svg = Join-Path $projDir ($kv.Key + ".svg")
+            [System.IO.File]::WriteAllText($f, $kv.Value, [System.Text.UTF8Encoding]::new($false))
+            & $xr check $f --format agent-json | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw "xr check failed for $($kv.Key)" }
+            $sw = [System.Diagnostics.Stopwatch]::StartNew()
+            & $xr run --daemon --plot-out $svg $f
+            $sw.Stop()
+            if ($LASTEXITCODE -ne 0) { throw "xr run --daemon failed for $($kv.Key)" }
+            $svgTxt = Get-Content $svg -Raw
+            if (-not $svgTxt.Contains("<svg")) { throw "Missing <svg in $svg" }
+            Write-Host "WIN_NONADMIN $($kv.Key): first_attempt=OK time_to_first_plot_ms=$($sw.ElapsedMilliseconds)"
+            $ok++
+          }
+          & $xr daemon stop
+          if ($ok -ne 3) { throw "Expected 3/3 Windows non-admin first-attempt plots, got $ok" }

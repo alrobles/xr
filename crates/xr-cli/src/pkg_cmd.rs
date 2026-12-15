@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
 use anyhow::{Context, bail};
+use sha2::{Digest, Sha256};
 use xr_diagnostic::{Severity, render_human};
 use xr_mcp::check_source_in_project;
 use xr_pkg::{
@@ -13,7 +14,7 @@ use xr_pkg::{
     build_dual_xran_tarball, compile_materialized_r_library, default_cas_dir, ensure_pkg_allowed,
     materialize_offline_library, normalize_pkg_query, port_r_package, resolve_manifest_to_lockfile,
 };
-use xr_transpile::transpile_xr_to_r;
+use xr_transpile::{NativeBundleOutput, transpile_xr_with_native};
 
 pub const DEFAULT_XRAN_URL: &str = "http://127.0.0.1:8788";
 
@@ -248,7 +249,14 @@ pub fn cmd_port(src_dir: &Path, out_dir: &Path, name: Option<&str>) -> anyhow::R
     Ok(ExitCode::SUCCESS)
 }
 
-pub fn cmd_run(script: &Path, deny_warnings: bool, args: &[String]) -> anyhow::Result<ExitCode> {
+pub fn cmd_run(
+    script: &Path,
+    deny_warnings: bool,
+    daemon: bool,
+    no_native: bool,
+    plot_out: Option<&Path>,
+    args: &[String],
+) -> anyhow::Result<ExitCode> {
     let source = fs::read_to_string(script)
         .with_context(|| format!("failed to read {}", script.display()))?;
     let (diags, _) = check_source_in_project(script, &source, 1);
@@ -263,29 +271,52 @@ pub fn cmd_run(script: &Path, deny_warnings: bool, args: &[String]) -> anyhow::R
         return Ok(ExitCode::from(1));
     }
 
-    let r_body = transpile_xr_to_r(&source).map_err(|errs| {
-        anyhow::anyhow!(
-            "transpile errors: {}",
-            errs.into_iter()
-                .map(|e| e.message)
-                .collect::<Vec<_>>()
-                .join("; ")
-        )
-    })?;
+    let bundle = transpile_xr_with_native(&source)?;
+    let mut r_body = bundle.r_source.clone();
+    if bundle.has_native
+        && !no_native
+        && let Some(dll) = prepare_script_native_dll(&bundle)
+    {
+        let clean = xr_worker::strip_windows_verbatim_prefix(&dll).replace('"', "\\\"");
+        r_body = format!("dyn.load(\"{clean}\")\n{r_body}");
+    }
 
-    let lib_preamble = find_r_lib_dir(script)
+    let r_lib_dir = find_r_lib_dir(script);
+    if daemon {
+        let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+        return crate::daemon::run_via_daemon(&cwd, r_lib_dir.as_deref(), args, &r_body, plot_out);
+    }
+
+    let lib_preamble = r_lib_dir
         .map(|p| {
             let clean = xr_worker::strip_windows_verbatim_prefix(&p).replace('"', "\\\"");
             format!(".libPaths(c(\"{clean}\", .libPaths()))\n")
         })
         .unwrap_or_default();
 
+    let plot_preamble = plot_out
+        .map(|p| {
+            let clean = xr_worker::strip_windows_verbatim_prefix(p).replace('"', "\\\"");
+            format!(
+                "grDevices::svg(filename = \"{clean}\", width = 7, height = 4.6, bg = \"#ffffff\")\n"
+            )
+        })
+        .unwrap_or_default();
+    let plot_epilogue = if plot_out.is_some() {
+        "\ntryCatch(grDevices::dev.off(), error = function(e) NULL)\n"
+    } else {
+        ""
+    };
+
     let tmp_path = tempfile::Builder::new()
         .prefix("xr_run_")
         .suffix(".R")
         .tempfile()?
         .into_temp_path();
-    fs::write(&tmp_path, format!("{lib_preamble}{r_body}"))?;
+    fs::write(
+        &tmp_path,
+        format!("{lib_preamble}{plot_preamble}{r_body}{plot_epilogue}"),
+    )?;
 
     let rscript_bin = xr_worker::find_rscript_bin().unwrap_or_else(|| {
         PathBuf::from(if cfg!(windows) {
@@ -302,6 +333,64 @@ pub fn cmd_run(script: &Path, deny_warnings: bool, args: &[String]) -> anyhow::R
         .context("failed to execute Rscript --vanilla")?;
 
     Ok(ExitCode::from(status.code().unwrap_or(1) as u8))
+}
+
+fn prepare_script_native_dll(bundle: &NativeBundleOutput) -> Option<PathBuf> {
+    let mut hasher = Sha256::new();
+    hasher.update(bundle.rust_kernels_rs.as_bytes());
+    hasher.update(bundle.c_shim_c.as_bytes());
+    hasher.update(bundle.c_fallback_c.as_bytes());
+    let key = hex::encode(hasher.finalize());
+
+    let base_cache = std::env::var("XR_NATIVE_CACHE_DIR")
+        .ok()
+        .filter(|s| !s.trim().is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| {
+            let home = std::env::var("HOME")
+                .or_else(|_| std::env::var("USERPROFILE"))
+                .unwrap_or_else(|_| ".".to_string());
+            PathBuf::from(home).join(".xr").join("native-cache")
+        });
+    let cache_dir = base_cache.join(&key[..16]);
+    let dll_name = if cfg!(windows) {
+        "xr_native.dll"
+    } else {
+        "xr_native.so"
+    };
+    let cached_dll = cache_dir.join(dll_name);
+    if cached_dll.is_file() {
+        return Some(cached_dll);
+    }
+
+    let r_bin = xr_worker::find_r_bin()?;
+    let tmp = tempfile::tempdir().ok()?;
+    fs::write(
+        tmp.path().join("xr_native_kernels.rs"),
+        &bundle.rust_kernels_rs,
+    )
+    .ok()?;
+    fs::write(tmp.path().join("xr_native_shim.c"), &bundle.c_shim_c).ok()?;
+    fs::write(
+        tmp.path().join("xr_native_c_fallback.c"),
+        &bundle.c_fallback_c,
+    )
+    .ok()?;
+    fs::write(tmp.path().join("Makevars"), &bundle.makevars).ok()?;
+    fs::write(tmp.path().join("Makevars.win"), &bundle.makevars_win).ok()?;
+
+    let out = Command::new(&r_bin)
+        .current_dir(tmp.path())
+        .args(["CMD", "SHLIB", "-o", dll_name, "xr_native_shim.c"])
+        .output()
+        .ok()?;
+    let built = tmp.path().join(dll_name);
+    if !out.status.success() || !built.is_file() {
+        return None;
+    }
+    fs::create_dir_all(&cache_dir).ok()?;
+    fs::copy(&built, &cached_dll).ok()?;
+    Some(cached_dll)
 }
 
 fn find_r_lib_dir(script: &Path) -> Option<PathBuf> {

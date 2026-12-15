@@ -199,6 +199,8 @@ pub enum HirStmt {
 pub struct HirProgram {
     pub stmts: Vec<HirStmt>,
     pub exprs: Vec<HirExpr>,
+    pub native_fns: Vec<(ExprId, TextRange)>,
+    pub misplaced_native_attrs: Vec<TextRange>,
 }
 
 impl HirProgram {
@@ -211,5 +213,13 @@ impl HirProgram {
     #[must_use]
     pub fn expr(&self, id: ExprId) -> &HirExpr {
         &self.exprs[id.0 as usize]
+    }
+
+    #[must_use]
+    pub fn native_attr_of(&self, fn_expr: ExprId) -> Option<TextRange> {
+        self.native_fns
+            .iter()
+            .find(|(id, _)| *id == fn_expr)
+            .map(|(_, r)| *r)
     }
 }
