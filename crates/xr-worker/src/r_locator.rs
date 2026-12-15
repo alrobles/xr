@@ -63,6 +63,12 @@ pub fn find_rscript_bin() -> Option<PathBuf> {
         };
         for dir in env::split_paths(&path_var) {
             for name in names {
+                if cfg!(windows) {
+                    let x64_candidate = dir.join("x64").join(name);
+                    if x64_candidate.is_file() {
+                        return Some(x64_candidate);
+                    }
+                }
                 let candidate = dir.join(name);
                 if candidate.is_file() {
                     return Some(candidate);
@@ -115,6 +121,12 @@ pub fn find_r_bin() -> Option<PathBuf> {
         };
         for dir in env::split_paths(&path_var) {
             for name in names {
+                if cfg!(windows) {
+                    let x64_candidate = dir.join("x64").join(name);
+                    if x64_candidate.is_file() {
+                        return Some(x64_candidate);
+                    }
+                }
                 let candidate = dir.join(name);
                 if candidate.is_file() {
                     return Some(candidate);

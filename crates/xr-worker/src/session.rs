@@ -25,6 +25,9 @@ const WORKER_BOOTSTRAP_R: &str = r##"
 local({
 options(
   help_type = "text",
+  menu.graphics = FALSE,
+  chmhelp = FALSE,
+  browser = "false",
   pager = function(files, header, title, delete.file) {
     for (f in files) {
       if (file.exists(f)) {
@@ -339,7 +342,7 @@ pub struct RWorkerSession {
     rscript_bin: PathBuf,
     _bootstrap_file: tempfile::NamedTempFile,
     child: Child,
-    stdin: ChildStdin,
+    stdin: Option<ChildStdin>,
     stdout: BufReader<ChildStdout>,
     stderr_lines: Arc<Mutex<Vec<String>>>,
     stderr_thread: Option<JoinHandle<()>>,
@@ -375,7 +378,7 @@ impl RWorkerSession {
             rscript_bin: rscript_bin.to_path_buf(),
             _bootstrap_file: bootstrap_file,
             child,
-            stdin,
+            stdin: Some(stdin),
             stdout,
             stderr_lines,
             stderr_thread: Some(stderr_thread),
@@ -395,12 +398,23 @@ impl RWorkerSession {
         self.worker_generation
     }
 
+    /// Checks whether the worker child process has exited and respawns it if needed.
+    pub fn ensure_alive(&mut self) -> anyhow::Result<()> {
+        if matches!(self.child.try_wait(), Ok(Some(_))) {
+            self.restart()?;
+        }
+        Ok(())
+    }
+
     /// Terminates and respawns the out-of-process R worker, incrementing `worker_generation`.
     pub fn restart(&mut self) -> anyhow::Result<u64> {
         self.control.set_evaluating(false);
         self.control.set_pid(0);
-        let _ = self.child.kill();
-        let _ = self.child.wait();
+        if let Some(mut stdin) = self.stdin.take() {
+            let _ = writeln!(stdin, "QUIT\t0\t");
+            let _ = stdin.flush();
+        }
+        terminate_worker_child(&mut self.child);
         if let Some(handle) = self.stderr_thread.take() {
             let _ = handle.join();
         }
@@ -409,7 +423,7 @@ impl RWorkerSession {
         self.control.set_pid(child.id());
         self._bootstrap_file = bootstrap_file;
         self.child = child;
-        self.stdin = stdin;
+        self.stdin = Some(stdin);
         self.stdout = stdout;
         self.stderr_lines = stderr_lines;
         self.stderr_thread = Some(stderr_thread);
@@ -525,8 +539,9 @@ impl RWorkerSession {
         let req_id = self.next_req_id;
         self.next_req_id += 1;
         let encoded = hex::encode(payload.as_bytes());
-        writeln!(self.stdin, "{cmd}\t{req_id}\t{encoded}")?;
-        self.stdin.flush()?;
+        let stdin = self.stdin.as_mut().context("xr-worker stdin closed")?;
+        writeln!(stdin, "{cmd}\t{req_id}\t{encoded}")?;
+        stdin.flush()?;
 
         let mut trimmed = String::new();
         for _ in 0..256 {
@@ -571,14 +586,34 @@ impl Drop for RWorkerSession {
     fn drop(&mut self) {
         self.control.set_evaluating(false);
         self.control.set_pid(0);
-        let _ = writeln!(self.stdin, "QUIT\t0\t");
-        let _ = self.stdin.flush();
-        let _ = self.child.kill();
-        let _ = self.child.wait();
+        if let Some(mut stdin) = self.stdin.take() {
+            let _ = writeln!(stdin, "QUIT\t0\t");
+            let _ = stdin.flush();
+        }
+        terminate_worker_child(&mut self.child);
         if let Some(handle) = self.stderr_thread.take() {
             let _ = handle.join();
         }
     }
+}
+
+fn terminate_worker_child(child: &mut Child) {
+    #[cfg(windows)]
+    {
+        if matches!(child.try_wait(), Ok(None)) {
+            let pid = child.id();
+            let mut cmd = Command::new("taskkill");
+            cmd.env_clear();
+            for key in ["SystemRoot", "SYSTEMROOT", "WINDIR", "PATH"] {
+                if let Some(val) = env::var_os(key) {
+                    cmd.env(key, val);
+                }
+            }
+            let _ = cmd.args(["/PID", &pid.to_string(), "/T", "/F"]).status();
+        }
+    }
+    let _ = child.kill();
+    let _ = child.wait();
 }
 
 type SpawnedWorker = (
