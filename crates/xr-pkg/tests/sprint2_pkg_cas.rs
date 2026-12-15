@@ -310,6 +310,7 @@ fn cas_detects_same_uid_poisoning() {
         fs::set_permissions(&target, fs::Permissions::from_mode(0o644)).unwrap();
     }
     #[cfg(not(unix))]
+    #[allow(clippy::permissions_set_readonly_false)]
     {
         let mut perms = fs::metadata(&target).unwrap().permissions();
         perms.set_readonly(false);
