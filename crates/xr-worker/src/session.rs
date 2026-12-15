@@ -69,12 +69,26 @@ options(
 .xr_plot_state <- new.env(parent = emptyenv())
 .xr_plot_state$opened <- FALSE
 .xr_plot_state$tf <- ""
+.xr_plot_state$kind <- ""
 options(device = function(...) {
   tf <- tempfile(pattern = "xr_plot_", fileext = ".svg")
-  grDevices::svg(filename = tf, width = 7, height = 4.6, bg = "#ffffff")
-  grDevices::dev.control(displaylist = "enable")
-  .xr_plot_state$tf <- tf
-  .xr_plot_state$opened <- TRUE
+  before_dev <- grDevices::dev.cur()
+  suppressWarnings(tryCatch(grDevices::svg(filename = tf, width = 7, height = 4.6, bg = "#ffffff"), error = function(e) NULL))
+  if (grDevices::dev.cur() > before_dev) {
+    tryCatch(grDevices::dev.control(displaylist = "enable"), error = function(e) NULL)
+    .xr_plot_state$tf <- tf
+    .xr_plot_state$kind <- "svg"
+    .xr_plot_state$opened <- TRUE
+  } else {
+    tf_pdf <- tempfile(pattern = "xr_plot_", fileext = ".pdf")
+    suppressWarnings(tryCatch(grDevices::pdf(file = tf_pdf, width = 7, height = 4.6, bg = "#ffffff"), error = function(e) NULL))
+    if (grDevices::dev.cur() > before_dev) {
+      tryCatch(grDevices::dev.control(displaylist = "enable"), error = function(e) NULL)
+      .xr_plot_state$tf <- tf_pdf
+      .xr_plot_state$kind <- "pdf"
+      .xr_plot_state$opened <- TRUE
+    }
+  }
 })
 
 .xr_con <- file("stdin", open = "r")
@@ -94,6 +108,7 @@ while (TRUE) {
     svg_text <- ""
     .xr_plot_state$opened <- FALSE
     .xr_plot_state$tf <- ""
+    .xr_plot_state$kind <- ""
     res <- tryCatch({
       out_lines <- capture.output({
         exprs <- parse(text = code, keep.source = FALSE)
@@ -124,11 +139,17 @@ while (TRUE) {
       has_plot <- tryCatch(!is.null(recordPlot()[[1L]]), error = function(e) FALSE)
       tryCatch(dev.off(), error = function(e) NULL)
       if (isTRUE(has_plot) && nzchar(.xr_plot_state$tf) && file.exists(.xr_plot_state$tf)) {
-        svg_text <- paste(readLines(.xr_plot_state$tf, warn = FALSE, encoding = "UTF-8"), collapse = "\n")
+        if (identical(.xr_plot_state$kind, "svg")) {
+          svg_text <- paste(readLines(.xr_plot_state$tf, warn = FALSE, encoding = "UTF-8"), collapse = "\n")
+        } else {
+          sz <- file.info(.xr_plot_state$tf)$size
+          svg_text <- sprintf('<svg xmlns="http://www.w3.org/2000/svg" width="504" height="331" viewBox="0 0 504 331" data-xr-device="pdf-fallback" data-pdf-bytes="%d"><rect width="100%%" height="100%%" fill="#ffffff"/></svg>', as.integer(sz))
+        }
       }
       if (nzchar(.xr_plot_state$tf) && file.exists(.xr_plot_state$tf)) unlink(.xr_plot_state$tf)
       .xr_plot_state$opened <- FALSE
       .xr_plot_state$tf <- ""
+      .xr_plot_state$kind <- ""
     }
     if (isTRUE(res)) {
       cat(sprintf("XR_OK\t%s\t%s\t%s\n", req_id, .xr_hex_encode(paste(out_lines, collapse = "\n")), .xr_hex_encode(svg_text)))

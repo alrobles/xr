@@ -11,6 +11,17 @@ fn xr_bin() -> &'static str {
     env!("CARGO_BIN_EXE_xr")
 }
 
+struct DaemonGuard(PathBuf);
+
+impl Drop for DaemonGuard {
+    fn drop(&mut self) {
+        let _ = Command::new(xr_bin())
+            .env("XR_DAEMON_DIR", &self.0)
+            .args(["daemon", "stop"])
+            .output();
+    }
+}
+
 fn rscript_available() -> Option<PathBuf> {
     xr_worker::find_rscript_bin()
 }
@@ -126,6 +137,7 @@ fn g_e5_2_daemon_mode_isolation_and_lazy_graphics_device() {
     }
     let tmp = tempfile::tempdir().expect("tempdir");
     let daemon_dir = tmp.path().join("daemon_state");
+    let _daemon_guard = DaemonGuard(daemon_dir.clone());
     let a = tmp.path().join("a.xr");
     let b = tmp.path().join("b.xr");
     let plot_svg = tmp.path().join("lazy_plot.svg");
@@ -242,13 +254,14 @@ fn g_e5_3_paired_factorial_benchmark_n30_wilcoxon_ci95_and_gctorture() {
         String::from_utf8_lossy(&shlib.stderr)
     );
 
-    let dll_path =
-        xr_worker::strip_windows_verbatim_prefix(&tmp.path().join(dll_name)).replace('"', "\\\"");
+    let dll_path = xr_worker::strip_windows_verbatim_prefix(&tmp.path().join(dll_name))
+        .replace('\\', "/")
+        .replace('"', "\\\"");
     let bench_r = format!(
         r#"dyn.load("{dll_path}")
 {r_src}
 set.seed(42L)
-N <- 150000L
+N <- 300000L
 raw_temp <- rnorm(N, mean = 18.0, sd = 6.0)
 
 r_idiomatic_ifelse <- function(raw_x, opt, span) {{
@@ -285,16 +298,16 @@ t_nat <- numeric(n_rep)
 for (rep in seq_len(n_rep)) {{
   ord <- sample(c(1L, 2L, 3L))
   for (arm in ord) {{
-    t0 <- proc.time()[["elapsed"]]
+    t0 <- as.numeric(Sys.time())
     if (arm == 1L) {{
       invisible(r_idiomatic_ifelse(raw_temp, 0.2, 1.5))
-      t_ifelse[rep] <- (proc.time()[["elapsed"]] - t0) * 1000.0
+      t_ifelse[rep] <- (as.numeric(Sys.time()) - t0) * 1000.0
     }} else if (arm == 2L) {{
       invisible(r_optimized_vec(raw_temp, 0.2, 1.5))
-      t_vec[rep] <- (proc.time()[["elapsed"]] - t0) * 1000.0
+      t_vec[rep] <- (as.numeric(Sys.time()) - t0) * 1000.0
     }} else {{
       invisible(xr_native_arm(raw_temp, 0.2, 1.5))
-      t_nat[rep] <- (proc.time()[["elapsed"]] - t0) * 1000.0
+      t_nat[rep] <- (as.numeric(Sys.time()) - t0) * 1000.0
     }}
   }}
 }}
@@ -351,6 +364,7 @@ fn g_e5_4_out_of_sample_ab_study_4_projects_first_attempt_and_time_to_first_plot
     }
     let tmp = tempfile::tempdir().expect("tempdir");
     let daemon_dir = tmp.path().join("ab_daemon");
+    let _daemon_guard = DaemonGuard(daemon_dir.clone());
     let cache_dir = tmp.path().join("ab_ncache");
 
     let projects: [(&str, &str, &str); 4] = [

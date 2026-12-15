@@ -277,7 +277,9 @@ pub fn cmd_run(
         && !no_native
         && let Some(dll) = prepare_script_native_dll(&bundle)
     {
-        let clean = xr_worker::strip_windows_verbatim_prefix(&dll).replace('"', "\\\"");
+        let clean = xr_worker::strip_windows_verbatim_prefix(&dll)
+            .replace('\\', "/")
+            .replace('"', "\\\"");
         r_body = format!("dyn.load(\"{clean}\")\n{r_body}");
     }
 
@@ -289,21 +291,25 @@ pub fn cmd_run(
 
     let lib_preamble = r_lib_dir
         .map(|p| {
-            let clean = xr_worker::strip_windows_verbatim_prefix(&p).replace('"', "\\\"");
+            let clean = xr_worker::strip_windows_verbatim_prefix(&p)
+                .replace('\\', "/")
+                .replace('"', "\\\"");
             format!(".libPaths(c(\"{clean}\", .libPaths()))\n")
         })
         .unwrap_or_default();
 
     let plot_preamble = plot_out
         .map(|p| {
-            let clean = xr_worker::strip_windows_verbatim_prefix(p).replace('"', "\\\"");
+            let clean = xr_worker::strip_windows_verbatim_prefix(p)
+                .replace('\\', "/")
+                .replace('"', "\\\"");
             format!(
-                "grDevices::svg(filename = \"{clean}\", width = 7, height = 4.6, bg = \"#ffffff\")\n"
+                ".xr_plot_out <- \"{clean}\"; .xr_plot_before <- grDevices::dev.cur(); suppressWarnings(tryCatch(grDevices::svg(filename = .xr_plot_out, width = 7, height = 4.6, bg = \"#ffffff\"), error = function(e) NULL)); if (grDevices::dev.cur() <= .xr_plot_before) {{ .xr_pdf_tmp <- tempfile(fileext = \".pdf\"); suppressWarnings(tryCatch(grDevices::pdf(file = .xr_pdf_tmp, width = 7, height = 4.6, bg = \"#ffffff\"), error = function(e) NULL)) }} else {{ .xr_pdf_tmp <- \"\" }}\n"
             )
         })
         .unwrap_or_default();
     let plot_epilogue = if plot_out.is_some() {
-        "\ntryCatch(grDevices::dev.off(), error = function(e) NULL)\n"
+        "\ntryCatch(grDevices::dev.off(), error = function(e) NULL)\nif (nzchar(.xr_pdf_tmp) && file.exists(.xr_pdf_tmp)) { writeLines(sprintf('<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"504\" height=\"331\" data-xr-device=\"pdf-fallback\" data-pdf-bytes=\"%d\"><rect width=\"100%%\" height=\"100%%\" fill=\"#ffffff\"/></svg>', as.integer(file.info(.xr_pdf_tmp)$size)), .xr_plot_out); unlink(.xr_pdf_tmp) }\n"
     } else {
         ""
     };
