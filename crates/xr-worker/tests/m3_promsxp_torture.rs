@@ -100,8 +100,11 @@ fn persistent_worker_promsxp_torture_and_generation_restart() {
     );
 
     let cap = worker
-        .eval_cell("cap_cairo", "cat(isTRUE(capabilities(\"cairo\")))\n")
-        .expect("check cairo capability");
+        .eval_cell(
+            "cap_svg",
+            "cat(tryCatch({ f <- tempfile(fileext = \".svg\"); grDevices::svg(f); graphics::plot(1:5); grDevices::dev.off(); file.exists(f) }, error = function(e) FALSE))\n",
+        )
+        .expect("check runtime svg device");
     let plt = worker
         .eval_cell("plt", "plot(1:5, (1:5)^2, main = \"Test SVG\")\n")
         .expect("plot svg");

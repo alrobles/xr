@@ -309,6 +309,12 @@ fn cas_detects_same_uid_poisoning() {
         use std::os::unix::fs::PermissionsExt;
         fs::set_permissions(&target, fs::Permissions::from_mode(0o644)).unwrap();
     }
+    #[cfg(not(unix))]
+    {
+        let mut perms = fs::metadata(&target).unwrap().permissions();
+        perms.set_readonly(false);
+        fs::set_permissions(&target, perms).unwrap();
+    }
     let mut data = fs::read(&target).unwrap();
     data[0] ^= 0xFF;
     fs::write(&target, &data).unwrap();
@@ -332,6 +338,12 @@ fn cas_detects_same_uid_poisoning() {
     {
         use std::os::unix::fs::PermissionsExt;
         fs::set_permissions(&target, fs::Permissions::from_mode(0o444)).unwrap();
+    }
+    #[cfg(not(unix))]
+    {
+        let mut perms = fs::metadata(&target).unwrap().permissions();
+        perms.set_readonly(true);
+        fs::set_permissions(&target, perms).unwrap();
     }
     let err = cas.verify_entry(&sha).unwrap_err();
     assert!(
