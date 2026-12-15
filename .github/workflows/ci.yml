@@ -76,13 +76,13 @@ jobs:
           $dir = Join-Path $env:RUNNER_TEMP "María José\Proyecto XR"
           New-Item -ItemType Directory -Force -Path $dir | Out-Null
           $src = @'
-          add_one <- function(x <: Numeric) <: Numeric {
+          add_one <- function(x: Numeric) {
             x + 1
           }
           '@
           $file = Join-Path $dir "calc.xr"
           [System.IO.File]::WriteAllText($file, $src, [System.Text.UTF8Encoding]::new($false))
-          $raw = & .\target\release\xr.exe check $file --format json
+          $raw = & .\target\release\xr.exe check $file --format agent-json
           if ($LASTEXITCODE -ne 0) { throw "xr check failed with exit code $LASTEXITCODE" }
           $parsed = $raw | ConvertFrom-Json
           $errors = @($parsed | Where-Object { $_.severity -eq 'error' })
