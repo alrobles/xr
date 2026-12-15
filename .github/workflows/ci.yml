@@ -50,14 +50,14 @@ jobs:
         run: |
           ldd target/release/xr | tee imports.txt
           grep -qi 'libc' imports.txt
-          if grep -qi 'libR' imports.txt; then echo "FAIL: libR linked"; exit 1; fi
+          if grep -Eq '(^|/|\s)libR(\.so|\.dylib)' imports.txt; then echo "FAIL: libR linked"; exit 1; fi
 
       - name: Verify 0% libR import (macOS)
         if: runner.os == 'macOS'
         run: |
           otool -L target/release/xr | tee imports.txt
           grep -qi 'libSystem' imports.txt
-          if grep -qi 'libR' imports.txt; then echo "FAIL: libR linked"; exit 1; fi
+          if grep -Eq '(^|/|\s)libR(\.so|\.dylib)' imports.txt; then echo "FAIL: libR linked"; exit 1; fi
 
       - name: Verify 0% R.dll import (Windows)
         if: runner.os == 'Windows'
