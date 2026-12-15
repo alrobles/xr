@@ -18,6 +18,10 @@ use sha2::{Digest, Sha256};
 use tar::{Archive, EntryType};
 
 const META_FILE_NAME: &str = ".xr-cas-meta.toml";
+pub const MAX_DECOMPRESSED_BYTES: u64 = 64 * 1024 * 1024;
+pub const MAX_ARCHIVE_ENTRIES: usize = 4_096;
+pub const MAX_EXPANSION_RATIO: u64 = 100;
+const EXPANSION_GRACE_BYTES: u64 = 8 * 1024 * 1024;
 
 static STAGING_COUNTER: AtomicUsize = AtomicUsize::new(0);
 
@@ -110,6 +114,26 @@ impl CasStore {
         expected_sha256: &str,
         abi_fingerprint: &str,
     ) -> Result<CasEntry> {
+        self.ingest_tarball_with_limit(
+            name,
+            version,
+            tarball_gz_bytes,
+            expected_sha256,
+            abi_fingerprint,
+            MAX_DECOMPRESSED_BYTES,
+        )
+    }
+
+    /// Ingest a `.tar.gz` package tarball into the CAS with an explicit decompression cap.
+    pub fn ingest_tarball_with_limit(
+        &self,
+        name: &str,
+        version: &str,
+        tarball_gz_bytes: &[u8],
+        expected_sha256: &str,
+        abi_fingerprint: &str,
+        max_decompressed_bytes: u64,
+    ) -> Result<CasEntry> {
         if !is_sha256_hex(expected_sha256) {
             bail!("invalid expected sha256 `{expected_sha256}`");
         }
@@ -117,6 +141,7 @@ impl CasStore {
         if actual != expected_sha256 {
             bail!("tarball sha256 mismatch: expected {expected_sha256}, computed {actual}");
         }
+        ensure_cas_root_0700(&self.root)?;
 
         let entry_dir = self.entry_dir(expected_sha256);
         if entry_dir.is_dir() {
@@ -127,7 +152,7 @@ impl CasStore {
         }
 
         let staging = self.create_staging_dir()?;
-        extract_tar_gz(tarball_gz_bytes, &staging.0)?;
+        extract_tar_gz(tarball_gz_bytes, &staging.0, max_decompressed_bytes)?;
 
         let mut meta_files = Vec::new();
         let mut tree_input = String::new();
@@ -184,6 +209,7 @@ impl CasStore {
         if !is_sha256_hex(expected_sha256) {
             bail!("invalid expected sha256 `{expected_sha256}`");
         }
+        ensure_cas_root_0700(&self.root)?;
         let entry_dir = self.entry_dir(expected_sha256);
         if !entry_dir.is_dir() {
             bail!("CAS entry not found for sha256 {expected_sha256}");
@@ -257,6 +283,7 @@ impl CasStore {
     pub fn unfreeze_cas_for_cleanup(&self) -> Result<()> {
         if self.root.exists() {
             chmod_tree(&self.root, 0o644, 0o755)?;
+            ensure_cas_root_0700(&self.root)?;
         }
         Ok(())
     }
@@ -266,7 +293,7 @@ impl CasStore {
     }
 
     fn create_staging_dir(&self) -> Result<StagingDir> {
-        fs::create_dir_all(&self.root).context("failed to create CAS root")?;
+        ensure_cas_root_0700(&self.root)?;
         for _ in 0..16 {
             let unique = format!(
                 ".staging-{}-{}-{}",
@@ -366,12 +393,57 @@ fn audit_entry(entry_dir: &Path, meta: &CasMetaFile) -> Result<(String, usize)> 
     Ok((tree_sha256, count))
 }
 
-fn extract_tar_gz(bytes: &[u8], dest: &Path) -> Result<()> {
+struct LimitedReader<R> {
+    inner: R,
+    read_bytes: u64,
+    limit: u64,
+}
+
+impl<R: Read> Read for LimitedReader<R> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        let remaining = self.limit.saturating_sub(self.read_bytes);
+        if remaining == 0 {
+            let mut probe = [0u8; 1];
+            if self.inner.read(&mut probe)? > 0 {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    format!("CAS decompression limit exceeded ({} bytes)", self.limit),
+                ));
+            }
+            return Ok(0);
+        }
+        let max_to_read = (buf.len() as u64).min(remaining) as usize;
+        let n = self.inner.read(&mut buf[..max_to_read])?;
+        self.read_bytes = self.read_bytes.saturating_add(n as u64);
+        Ok(n)
+    }
+}
+
+fn extract_tar_gz(bytes: &[u8], dest: &Path, max_decompressed_bytes: u64) -> Result<()> {
+    let ratio_cap = (bytes.len() as u64)
+        .saturating_mul(MAX_EXPANSION_RATIO)
+        .max(EXPANSION_GRACE_BYTES);
+    let effective_limit = max_decompressed_bytes.min(ratio_cap);
+
     let decoder = GzDecoder::new(bytes);
-    let mut archive = Archive::new(decoder);
+    let limited = LimitedReader {
+        inner: decoder,
+        read_bytes: 0,
+        limit: effective_limit,
+    };
+    let mut archive = Archive::new(limited);
     let entries = archive.entries().context("failed to read tar.gz entries")?;
+    let mut count = 0usize;
     for entry in entries {
+        count += 1;
+        if count > MAX_ARCHIVE_ENTRIES {
+            bail!("tarball exceeded max entry count ({MAX_ARCHIVE_ENTRIES})");
+        }
         let mut entry = entry.context("failed to read tar entry")?;
+        let declared_size = entry.header().size().unwrap_or(0);
+        if declared_size > effective_limit {
+            bail!("tar entry size {declared_size} exceeds decompression limit {effective_limit}");
+        }
         let rel = entry
             .path()
             .context("failed to read tar entry path")?
@@ -395,6 +467,27 @@ fn extract_tar_gz(bytes: &[u8], dest: &Path) -> Result<()> {
         }
     }
     Ok(())
+}
+
+#[cfg(unix)]
+fn ensure_cas_root_0700(root: &Path) -> Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    fs::create_dir_all(root).context("failed to create CAS root")?;
+    fs::set_permissions(root, fs::Permissions::from_mode(0o700))
+        .with_context(|| format!("failed to enforce 0700 on CAS root {}", root.display()))?;
+    let mode = fs::metadata(root)?.permissions().mode() & 0o777;
+    if (mode & 0o077) != 0 {
+        bail!(
+            "CAS root {} has unsafe group/world permissions ({mode:o})",
+            root.display()
+        );
+    }
+    Ok(())
+}
+
+#[cfg(not(unix))]
+fn ensure_cas_root_0700(root: &Path) -> Result<()> {
+    fs::create_dir_all(root).context("failed to create CAS root")
 }
 
 /// Reject absolute paths and any `..`/prefix component (tar-slip defense).

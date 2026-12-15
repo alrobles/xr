@@ -12,6 +12,7 @@ description = "Deterministic R/xr package manager with xr.lock TOML and CAS"
 anyhow = { workspace = true }
 flate2 = { workspace = true }
 hex = { workspace = true }
+pubgrub = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 sha2 = { workspace = true }

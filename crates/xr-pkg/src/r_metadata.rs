@@ -52,6 +52,7 @@ pub struct DescriptionFile {
     pub imports: Vec<String>,
     pub suggests: Vec<String>,
     pub enhances: Vec<String>,
+    pub linking_to: Vec<String>,
     pub collate: Vec<String>,
     pub fields: BTreeMap<String, String>,
 }
@@ -94,6 +95,7 @@ impl DescriptionFile {
         let imports = parse_pkg_list(fields.get("Imports").map(String::as_str).unwrap_or(""));
         let suggests = parse_pkg_list(fields.get("Suggests").map(String::as_str).unwrap_or(""));
         let enhances = parse_pkg_list(fields.get("Enhances").map(String::as_str).unwrap_or(""));
+        let linking_to = parse_pkg_list(fields.get("LinkingTo").map(String::as_str).unwrap_or(""));
         let collate = parse_collate_list(fields.get("Collate").map(String::as_str).unwrap_or(""));
 
         Ok(Self {
@@ -106,6 +108,7 @@ impl DescriptionFile {
             imports,
             suggests,
             enhances,
+            linking_to,
             collate,
             fields,
         })

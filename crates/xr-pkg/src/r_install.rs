@@ -8,8 +8,9 @@ use std::process::Command;
 use anyhow::{Context, bail};
 use serde::{Deserialize, Serialize};
 
-use crate::lockfile::XrLockfile;
-use crate::r_metadata::BASE_R_PACKAGES;
+use crate::lockfile::{LockedPackage, XrLockfile};
+use crate::r_metadata::{BASE_R_PACKAGES, DescriptionFile};
+use crate::resolver::{parse_cran_dep_entry, topological_sort_packages};
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct RLibInstallState {
@@ -45,6 +46,9 @@ pub fn compile_materialized_r_library(
     let mut compiled_count = 0usize;
     let mut cached_count = 0usize;
 
+    let mut by_name: BTreeMap<String, &LockedPackage> = BTreeMap::new();
+    let mut deps_map: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let mut pkg_names: Vec<String> = Vec::new();
     for pkg in &lock.packages {
         if pkg.source.as_deref() == Some("base") || BASE_R_PACKAGES.contains(&pkg.name.as_str()) {
             continue;
@@ -53,6 +57,32 @@ pub fn compile_materialized_r_library(
         if !pkg_dir.is_dir() {
             continue;
         }
+        let mut deps = Vec::new();
+        if let Ok(desc_raw) = fs::read_to_string(pkg_dir.join("DESCRIPTION"))
+            && let Ok(desc) = DescriptionFile::parse(&desc_raw)
+        {
+            for raw_dep in desc
+                .depends
+                .iter()
+                .chain(desc.imports.iter())
+                .chain(desc.linking_to.iter())
+            {
+                if let Ok((dname, _)) = parse_cran_dep_entry(raw_dep) {
+                    deps.push(dname);
+                }
+            }
+        }
+        deps_map.insert(pkg.name.clone(), deps);
+        pkg_names.push(pkg.name.clone());
+        by_name.insert(pkg.name.clone(), pkg);
+    }
+    let install_order = topological_sort_packages(&pkg_names, &deps_map)?;
+
+    for pkg_name in install_order {
+        let Some(pkg) = by_name.get(&pkg_name).copied() else {
+            continue;
+        };
+        let pkg_dir = lib_dir.join(&pkg.name);
         if state.installed.get(&pkg.name) == Some(&pkg.source_tarball_sha256)
             && r_lib_dir.join(&pkg.name).is_dir()
         {
@@ -74,6 +104,8 @@ pub fn compile_materialized_r_library(
                 cmd.env(key, val);
             }
         }
+        cmd.env("R_LIBS", &r_lib_dir);
+        cmd.env("R_LIBS_USER", &r_lib_dir);
         let out = cmd
             .args(["CMD", "INSTALL", "--no-multiarch", "--no-docs", "-l"])
             .arg(&r_lib_dir)

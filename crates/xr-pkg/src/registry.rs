@@ -15,9 +15,9 @@ use tar::Builder;
 use xr_transpile::build_cran_target;
 
 use crate::cas::CasStore;
-use crate::lockfile::{LockedPackage, XrLockfile};
-use crate::manifest::{DependencySpec, XrProjectManifest};
-use crate::r_metadata::{BASE_R_PACKAGES, DescriptionFile};
+use crate::lockfile::XrLockfile;
+use crate::manifest::XrProjectManifest;
+use crate::r_metadata::DescriptionFile;
 
 const FORBIDDEN_PACKAGES: &[&str] = &["mdd", "mdddb", "mddmaps", "rosario"];
 
@@ -209,92 +209,13 @@ impl XranClient {
     }
 }
 
-/// Resolve `xr.toml` dependencies against `index.json` into canonical `xr.lock`.
+/// Resolve `xr.toml` dependencies against `index.json` into canonical `xr.lock` using `PubGrub`.
 pub fn resolve_manifest_to_lockfile(
     manifest: &XrProjectManifest,
     index: &RegistryIndex,
     registry_url: &str,
 ) -> anyhow::Result<(XrLockfile, Vec<RegistryPackageVersion>)> {
-    let mut queue: Vec<(String, Option<String>)> = Vec::new();
-    for (raw_name, spec) in &manifest.dependencies {
-        let name = normalize_pkg_query(raw_name);
-        ensure_pkg_allowed(&name)?;
-        let req_ver = match spec {
-            DependencySpec::Simple(v) | DependencySpec::Cran { version: v } => {
-                if v == "*" || v == "latest" || v.is_empty() {
-                    None
-                } else {
-                    Some(v.clone())
-                }
-            }
-            _ => None,
-        };
-        queue.push((name, req_ver));
-    }
-
-    let mut resolved: BTreeMap<String, RegistryPackageVersion> = BTreeMap::new();
-    while let Some((name, req_ver)) = queue.pop() {
-        if BASE_R_PACKAGES.contains(&name.as_str()) || name == "R" {
-            continue;
-        }
-        if resolved.contains_key(&name) {
-            continue;
-        }
-        let versions = index
-            .packages
-            .get(&name)
-            .with_context(|| format!("package `{name}` not found in registry index"))?;
-        let chosen = match req_ver {
-            Some(ref v) => versions
-                .iter()
-                .find(|entry| &entry.version == v)
-                .with_context(|| format!("version `{v}` for `{name}` not found in registry"))?
-                .clone(),
-            None => versions
-                .last()
-                .with_context(|| format!("no versions available for `{name}`"))?
-                .clone(),
-        };
-
-        for dep in chosen
-            .depends
-            .iter()
-            .chain(chosen.imports.iter())
-            .chain(chosen.linking_to.iter())
-        {
-            let dep_norm = normalize_pkg_query(dep);
-            if dep_norm != "R"
-                && !BASE_R_PACKAGES.contains(&dep_norm.as_str())
-                && index.packages.contains_key(&dep_norm)
-                && !resolved.contains_key(&dep_norm)
-            {
-                queue.push((dep_norm, None));
-            }
-        }
-        resolved.insert(name, chosen);
-    }
-
-    let mut packages = Vec::new();
-    let mut ordered = Vec::new();
-    for pkg in resolved.into_values() {
-        packages.push(LockedPackage {
-            name: pkg.name.clone(),
-            version: pkg.version.clone(),
-            source: Some(format!("xran+{registry_url}")),
-            source_tarball_sha256: pkg.tarball_sha256.clone(),
-            d_xr_sha256: pkg.d_xr_sha256.clone(),
-            tree_sha256: None,
-        });
-        ordered.push(pkg);
-    }
-
-    let mut lock = XrLockfile {
-        lock_version: crate::lockfile::LOCK_VERSION,
-        packages,
-    };
-    lock.canonicalize();
-    lock.validate()?;
-    Ok((lock, ordered))
+    crate::resolver::resolve_manifest_with_pubgrub(manifest, index, registry_url)
 }
 
 /// Build a dual CRAN + xr `.tar.gz` tarball from a package directory.

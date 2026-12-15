@@ -96,21 +96,24 @@ pub fn cmd_add(
         .packages
         .get(&pkg)
         .with_context(|| format!("package `{pkg}` not found on XRAN registry {reg_url}"))?;
-    let chosen = match ver_opt {
-        Some(ref v) => versions
-            .iter()
-            .find(|e| &e.version == v)
-            .with_context(|| format!("version `{v}` for `{pkg}` not found"))?
-            .clone(),
-        None => versions
-            .last()
-            .with_context(|| format!("no versions available for `{pkg}`"))?
-            .clone(),
-    };
+    let req_spec = ver_opt.as_deref().unwrap_or("*");
+    let req_range = xr_pkg::resolver::parse_version_range(req_spec)?;
+    let chosen = versions
+        .iter()
+        .filter_map(|e| {
+            xr_pkg::resolver::CranVersion::parse(&e.version)
+                .ok()
+                .filter(|cv| req_range.contains(cv))
+                .map(|cv| (cv, e))
+        })
+        .max_by(|(a, _), (b, _)| a.cmp(b))
+        .map(|(_, e)| e.clone())
+        .with_context(|| format!("no matching version `{req_spec}` for `{pkg}`"))?;
 
-    manifest
-        .dependencies
-        .insert(pkg.clone(), DependencySpec::Simple(chosen.version.clone()));
+    manifest.dependencies.insert(
+        pkg.clone(),
+        DependencySpec::Simple(ver_opt.unwrap_or_else(|| chosen.version.clone())),
+    );
     fs::write(&toml_path, manifest.to_toml_pretty()?)?;
     println!("Added {pkg}@{} to {}", chosen.version, toml_path.display());
 

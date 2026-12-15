@@ -9,6 +9,7 @@ pub mod porter;
 pub mod r_install;
 pub mod r_metadata;
 pub mod registry;
+pub mod resolver;
 
 pub use cas::{CasEntry, CasStore, CasVerification};
 pub use library::{
