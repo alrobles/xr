@@ -400,7 +400,7 @@ impl RWorkerSession {
 
     /// Checks whether the worker child process has exited and respawns it if needed.
     pub fn ensure_alive(&mut self) -> anyhow::Result<()> {
-        if matches!(self.child.try_wait(), Ok(Some(_))) {
+        if self.stdin.is_none() || !matches!(self.child.try_wait(), Ok(None)) {
             self.restart()?;
         }
         Ok(())
@@ -540,14 +540,23 @@ impl RWorkerSession {
         self.next_req_id += 1;
         let encoded = hex::encode(payload.as_bytes());
         let stdin = self.stdin.as_mut().context("xr-worker stdin closed")?;
-        writeln!(stdin, "{cmd}\t{req_id}\t{encoded}")?;
-        stdin.flush()?;
+        if let Err(err) = writeln!(stdin, "{cmd}\t{req_id}\t{encoded}").and_then(|()| stdin.flush()) {
+            self.stdin.take();
+            return Err(err.into());
+        }
 
         let mut trimmed = String::new();
         for _ in 0..256 {
             let mut line = String::new();
-            let n = self.stdout.read_line(&mut line)?;
+            let n = match self.stdout.read_line(&mut line) {
+                Ok(n) => n,
+                Err(err) => {
+                    self.stdin.take();
+                    return Err(err.into());
+                }
+            };
             if n == 0 {
+                self.stdin.take();
                 bail!(
                     "xr-worker (gen {}) exited unexpectedly",
                     self.worker_generation
