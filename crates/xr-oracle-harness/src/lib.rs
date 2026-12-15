@@ -1,6 +1,7 @@
 //! Out-of-process differential oracle against external `Rscript` (ADR-003).
 
 use std::fs;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -114,6 +115,9 @@ for (pkg in avail) {
   }
 }
 "#;
+    let mut script_file = tempfile::Builder::new().suffix(".R").tempfile()?;
+    script_file.write_all(r_script.as_bytes())?;
+    script_file.flush()?;
     let mut cmd = Command::new(rscript);
     cmd.env_clear();
     for key in xr_worker::allowed_worker_env_keys() {
@@ -123,8 +127,7 @@ for (pkg in avail) {
     }
     let out = cmd
         .arg("--vanilla")
-        .arg("-e")
-        .arg(r_script)
+        .arg(script_file.path())
         .arg(max_per_pkg.to_string())
         .arg(if allow_base_fallback { "1" } else { "0" })
         .args(packages)
