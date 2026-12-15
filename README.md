@@ -1,0 +1,32 @@
+# `xr` — Extended R
+
+> **The Agent-First, Bun-Fast Typed Superset & Unified Toolchain for R**  
+> An **alrobles Factory** project.
+
+`xr` is a typed superset of R (`.xr`) and unified single-binary Rust toolchain (`xr check`, `xr fmt`, `xr run`, `xr add`, `xr install`, `xr test`, `xr mcp`, `xr explain`, `xr build --cran`) designed to:
+
+1. **Make R superhuman for coding agents and learners alike:** `rustc`-grade deterministic diagnostics (`xr.diagnostic.v1`) with dual UTF-8/UTF-16 spans, base search-path fallback detection (`XR0104` / `XR0105` including `package:datasets` lazy-data), trivia-safe machine-applicable fix-its (`--format=agent-json` / `xr mcp`), and a non-hallucinating natural-language tutor (`xr explain`).
+2. **Deliver Bun-grade speed with strict clean-room boundaries (`ADR-003`):** Single MIT-licensed Rust CLI (`air` CST vendored -> `bumpalo` HIR arena) with 0% `libR` dependency (`cargo deny check bans`), out-of-process `xr-worker` isolating `libR` GPL-2+ and `longjmp`, and canonical `xr.lock` with mandatory `sha256` + verifiable CAS.
+3. **Preserve R's ergonomic soul (the 4 Jewels of NSE):** Native pipes (`|>` with `_`), three-valued row-polymorphic `df$col` (`DataFrame<{..., ..R}>`), first-class `Formula<in D>` (`v0.2`), and `Scoped<T, D>` data-masking—preserving `PROMSXP` runtime semantics and verifiable type erasure for CRAN (`xr build --cran`).
+
+## Architecture & Governance Documents
+
+- [Product Definition v0.1 — Adjudicated (ES)](docs/PRODUCT_DEFINITION.md)
+- [Development Contract — Spec-Driven & Commit 0 (ES)](docs/DEVELOPMENT_CONTRACT.md)
+- [ADR-003: Clean-Room GPL Boundary (ES)](docs/ADR-003-clean-room-gpl-boundary.md)
+- [KU Fleet & HPC Work Division — Two-Gear DiDAL + /swarm (ES)](docs/FLEET_WORK_DIVISION.md)
+- [DiDAL Forum Round 1 Report](docs/forum/ROUND_01_REPORT.md) & [Dialogue](docs/forum/ROUND_01_DIALOGUE.md)
+- [DiDAL Forum Round 2 Tripartite Report](docs/forum/ROUND_02_REPORT.md) & [Dialogue](docs/forum/ROUND_02_DIALOGUE.md)
+- [Historical Roast & Vision (Superseded)](docs/ROAST_AND_VISION.md)
+- [Third-Party Notices & Clean-Room Boundary](NOTICE.md)
+- [Release v0.1.0 Gate G6 Benchmark & Audit Dossier](docs/benchmarks/G6_RELEASE_DOSSIER_V0_1_0.md)
+
+## Quickstart (`v0.1.0`)
+
+```bash
+cargo build --release --locked -p xr-cli -p xr-worker
+xr check path/to/file.xr
+xr check path/to/r_package_dir --format agent-json
+xr materialize --project path/to/r_package_dir
+xr build --cran path/to/r_package_dir
+```

@@ -1,0 +1,6 @@
+/target/
+/dist/
+/refs/
+/.didal_runs/
+*.tmp
+.DS_Store

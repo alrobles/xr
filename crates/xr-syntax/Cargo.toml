@@ -1,0 +1,19 @@
+[package]
+name = "xr-syntax"
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Unified lossless CST facade for xr (vendored air_r_syntax + air_r_parser + XR_* extensions)"
+
+[dependencies]
+air_r_factory = { workspace = true }
+air_r_parser = { workspace = true }
+air_r_syntax = { workspace = true }
+biome_diagnostics = { workspace = true }
+biome_rowan = { workspace = true }
+
+[lints]
+workspace = true

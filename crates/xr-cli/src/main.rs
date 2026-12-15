@@ -1,0 +1,365 @@
+//! `xr` (Extended R) single-binary CLI entrypoint (MIT, 0% libR).
+
+mod repl;
+
+use std::fs;
+use std::path::PathBuf;
+use std::process::ExitCode;
+
+use anyhow::{Context, bail};
+use clap::{Parser, Subcommand, ValueEnum};
+use xr_diagnostic::{
+    Certainty, FixApplicability, Severity, explain_code, render_human, validate_and_apply_fix,
+};
+use xr_mcp::check_source_with_timings;
+use xr_mcp::pkg_check::{check_package_dir, resolve_package_dir};
+use xr_pkg::{CasStore, XrLockfile, materialize_offline_library};
+use xr_transpile::{build_cran_target, format_xr_source};
+
+#[derive(Debug, Parser)]
+#[command(name = "xr", version, about = "Extended R (xr) compiler & toolchain")]
+struct Cli {
+    #[command(subcommand)]
+    command: Option<Commands>,
+}
+
+#[derive(Debug, Clone, Copy, ValueEnum)]
+enum OutputFormat {
+    Human,
+    AgentJson,
+}
+
+#[derive(Debug, Subcommand)]
+enum Commands {
+    /// Statically check an .R or .xr file without launching R
+    Check {
+        file: PathBuf,
+        #[arg(long, value_enum, default_value_t = OutputFormat::Human)]
+        format: OutputFormat,
+        /// Print phase microsecond timings (parse/hir/typecheck/total) to stderr
+        #[arg(long)]
+        timings: bool,
+    },
+    /// Deterministic offline explanation for an XR diagnostic code
+    Explain { code: String },
+    /// Format an .R or .xr file cleanly using the lossless CST
+    Fmt {
+        file: PathBuf,
+        #[arg(long)]
+        check: bool,
+    },
+    /// Transpile .xr to CRAN-compatible .R
+    Build {
+        #[arg(long)]
+        cran: bool,
+        #[arg(default_value = ".")]
+        input: PathBuf,
+        #[arg(long)]
+        out: Option<PathBuf>,
+    },
+    /// Validate a canonical xr.lock lockfile
+    LockVerify {
+        #[arg(default_value = "xr.lock")]
+        lockfile: PathBuf,
+    },
+    /// Start the xr MCP/LSP server
+    Mcp,
+    /// Launch the interactive xr interpreter (REPL)
+    Repl,
+    /// Run static lintr/jarl checks and alignment verification (optionally --fix)
+    Lint {
+        file: PathBuf,
+        #[arg(long)]
+        fix: bool,
+    },
+    /// Generate .d.xr type stubs from installed CRAN packages (0% libR)
+    Stubgen {
+        #[arg(long)]
+        top50: bool,
+        #[arg(long, value_delimiter = ',')]
+        packages: Vec<String>,
+        #[arg(long, default_value = "stubs/cran50")]
+        out_dir: PathBuf,
+    },
+    /// Ingest a .tar.gz package tarball into a 0444 CasStore
+    CasIngest {
+        tarball: PathBuf,
+        #[arg(long)]
+        name: String,
+        #[arg(long)]
+        version: String,
+        #[arg(long, default_value = ".xr/cas")]
+        cas: PathBuf,
+    },
+    /// Materialize offline .xr/library/ from xr.lock and verified 0444 CasStore
+    Materialize {
+        #[arg(long, default_value = ".")]
+        project: PathBuf,
+        #[arg(long, default_value = ".xr/cas")]
+        cas: PathBuf,
+        #[arg(long)]
+        out: Option<PathBuf>,
+    },
+}
+
+fn main() -> ExitCode {
+    match run() {
+        Ok(code) => code,
+        Err(err) => {
+            eprintln!("xr error: {err:#}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn run() -> anyhow::Result<ExitCode> {
+    let cli = Cli::parse();
+    let Some(command) = cli.command else {
+        return repl::run_interactive_repl();
+    };
+    match command {
+        Commands::Check {
+            file,
+            format,
+            timings,
+        } => {
+            if let Some(pkg_dir) = resolve_package_dir(&file) {
+                let rep = check_package_dir(&pkg_dir)?;
+                if timings {
+                    eprintln!(
+                        "timings_us parse={} hir={} typecheck={} total={}",
+                        rep.timings.parse_us,
+                        rep.timings.hir_us,
+                        rep.timings.typecheck_us,
+                        rep.timings.total_us
+                    );
+                }
+                match format {
+                    OutputFormat::AgentJson => {
+                        println!("{}", serde_json::to_string_pretty(&rep.diagnostics)?);
+                    }
+                    OutputFormat::Human => {
+                        for d in &rep.diagnostics {
+                            let src = fs::read_to_string(pkg_dir.join(&d.primary_span.file))
+                                .unwrap_or_default();
+                            println!("{}", render_human(d, &src));
+                        }
+                        if rep.diagnostics.is_empty() {
+                            println!(
+                                "xr check OK: {} ({} file(s), {} export(s))",
+                                pkg_dir.display(),
+                                rep.checked_files.len(),
+                                rep.exported_symbols.len()
+                            );
+                        }
+                    }
+                }
+                let has_err = rep
+                    .diagnostics
+                    .iter()
+                    .any(|d| d.severity == Severity::Error);
+                return Ok(if has_err {
+                    ExitCode::from(1)
+                } else {
+                    ExitCode::SUCCESS
+                });
+            }
+
+            let source = fs::read_to_string(&file)
+                .with_context(|| format!("failed to read {}", file.display()))?;
+            let path_str = file.to_string_lossy();
+            let (diags, phase_timings) = check_source_with_timings(&path_str, &source, 1);
+            if timings {
+                eprintln!(
+                    "timings_us parse={} hir={} typecheck={} total={}",
+                    phase_timings.parse_us,
+                    phase_timings.hir_us,
+                    phase_timings.typecheck_us,
+                    phase_timings.total_us
+                );
+            }
+            match format {
+                OutputFormat::AgentJson => {
+                    println!("{}", serde_json::to_string_pretty(&diags)?);
+                }
+                OutputFormat::Human => {
+                    for d in &diags {
+                        println!("{}", render_human(d, &source));
+                    }
+                }
+            }
+            if diags.is_empty() {
+                Ok(ExitCode::SUCCESS)
+            } else {
+                Ok(ExitCode::from(1))
+            }
+        }
+        Commands::Explain { code } => {
+            if let Some(tpl) = explain_code(&code) {
+                println!(
+                    "{} — {}\n\n{}\n\nRemediation: {}",
+                    tpl.code, tpl.title, tpl.summary, tpl.remediation
+                );
+                Ok(ExitCode::SUCCESS)
+            } else {
+                eprintln!("Unknown diagnostic code: {code}");
+                Ok(ExitCode::from(2))
+            }
+        }
+        Commands::Fmt { file, check } => {
+            let source = fs::read_to_string(&file)
+                .with_context(|| format!("failed to read {}", file.display()))?;
+            let formatted = format_xr_source(&source)?;
+            if check {
+                if formatted == source {
+                    Ok(ExitCode::SUCCESS)
+                } else {
+                    eprintln!("{} needs formatting", file.display());
+                    Ok(ExitCode::from(1))
+                }
+            } else {
+                if formatted != source {
+                    fs::write(&file, formatted)?;
+                }
+                Ok(ExitCode::SUCCESS)
+            }
+        }
+        Commands::Build { cran, input, out } => {
+            if !cran {
+                bail!("currently only `xr build --cran` is supported in Sprint 1");
+            }
+            let report = build_cran_target(&input, out.as_deref())?;
+            println!(
+                "CRAN build ready at {} ({} .xr transpiled, {} files copied)",
+                report.output_root.display(),
+                report.transpiled_files,
+                report.copied_files
+            );
+            Ok(ExitCode::SUCCESS)
+        }
+        Commands::LockVerify { lockfile } => {
+            let raw = fs::read_to_string(&lockfile)
+                .with_context(|| format!("failed to read {}", lockfile.display()))?;
+            let parsed = XrLockfile::from_toml_str(&raw)?;
+            parsed.validate()?;
+            println!(
+                "xr.lock OK (version {}, {} packages)",
+                parsed.lock_version,
+                parsed.packages.len()
+            );
+            Ok(ExitCode::SUCCESS)
+        }
+        Commands::Mcp => {
+            xr_mcp::server::run_stdio_mcp_server()?;
+            Ok(ExitCode::SUCCESS)
+        }
+        Commands::Repl => repl::run_interactive_repl(),
+        Commands::Lint { file, fix } => run_lint_command(&file, fix),
+        Commands::Stubgen {
+            top50,
+            packages,
+            out_dir,
+        } => {
+            let pkgs: Vec<String> = if top50 || packages.is_empty() {
+                xr_stubgen::TOP_50_CRAN_PACKAGES
+                    .iter()
+                    .map(|s| (*s).to_string())
+                    .collect()
+            } else {
+                packages
+            };
+            let rscript = xr_stubgen::find_system_rscript()
+                .context("Rscript not found on PATH; cannot run stubgen")?;
+            let manifest = xr_stubgen::harvest_packages(&rscript, &pkgs, &out_dir)?;
+            println!(
+                "xr stubgen OK: {} packages harvested to {} (schema {})",
+                manifest.packages.len(),
+                out_dir.display(),
+                manifest.schema_version
+            );
+            Ok(ExitCode::SUCCESS)
+        }
+        Commands::CasIngest {
+            tarball,
+            name,
+            version,
+            cas,
+        } => {
+            let store = CasStore::new(&cas);
+            let entry = store.ingest_tarball_file(&name, &version, &tarball, "noarch")?;
+            println!(
+                "xr cas-ingest OK: {}@{} sha256={} dir={}",
+                entry.package,
+                entry.version,
+                entry.tarball_sha256,
+                entry.entry_dir.display()
+            );
+            Ok(ExitCode::SUCCESS)
+        }
+        Commands::Materialize { project, cas, out } => {
+            let store = CasStore::new(&cas);
+            let rep = materialize_offline_library(&project, &store, out.as_deref())?;
+            println!(
+                "xr materialize OK: {} package(s) materialized to {} (skipped base: {})",
+                rep.materialized_packages.len(),
+                rep.library_dir.display(),
+                rep.skipped_base_packages.len()
+            );
+            Ok(ExitCode::SUCCESS)
+        }
+    }
+}
+
+fn run_lint_command(file: &PathBuf, fix: bool) -> anyhow::Result<ExitCode> {
+    let mut source =
+        fs::read_to_string(file).with_context(|| format!("failed to read {}", file.display()))?;
+    let path_str = file.to_string_lossy().to_string();
+    if fix {
+        for _ in 0..4 {
+            let (diags, _) = check_source_with_timings(&path_str, &source, 1);
+            let Some(d) = diags.iter().find(|d| {
+                d.facts.certainty == Certainty::ProvenClosedProfile
+                    && d.fixes
+                        .iter()
+                        .any(|f| f.applicability == FixApplicability::MachineApplicable)
+            }) else {
+                break;
+            };
+            let candidate = d
+                .fixes
+                .iter()
+                .find(|f| f.applicability == FixApplicability::MachineApplicable)
+                .expect("fix");
+            if let Ok(patched) = validate_and_apply_fix(&source, candidate, d.facts.certainty) {
+                source = patched;
+            } else {
+                break;
+            }
+        }
+        source = format_xr_source(&source)?;
+        fs::write(file, &source)?;
+    }
+
+    let (diags, _) = check_source_with_timings(&path_str, &source, 1);
+    let formatted = format_xr_source(&source)?;
+    let needs_fmt = formatted != source;
+    for d in &diags {
+        println!("{}", render_human(d, &source));
+    }
+    if needs_fmt {
+        eprintln!(
+            "{}: formatting/alignment differs from `xr fmt`",
+            file.display()
+        );
+    }
+    let has_issues = diags
+        .iter()
+        .any(|d| matches!(d.severity, Severity::Error | Severity::Warning))
+        || needs_fmt;
+    if has_issues {
+        Ok(ExitCode::from(1))
+    } else {
+        println!("xr lint OK: {} (0 issues, aligned)", file.display());
+        Ok(ExitCode::SUCCESS)
+    }
+}

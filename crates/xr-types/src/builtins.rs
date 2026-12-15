@@ -1,0 +1,288 @@
+//! Builtin constructor & container type inference for zero-annotation R ergonomics
+//! (`data.frame`, `matrix`, `c`, `subset`, `head`, `tail`, `cbind`, `t`, `solve`).
+
+use xr_hir::{ExprId, HirBinOp, HirCallArg, HirExprKind, HirProgram};
+use xr_syntax::TextRange;
+
+use crate::types::{NaRefinement, RowSchema, XrType};
+
+pub(crate) fn collect_formula_idents(
+    prog: &HirProgram,
+    expr_id: ExprId,
+    out: &mut Vec<(String, TextRange)>,
+) {
+    let expr = prog.expr(expr_id);
+    match &expr.kind {
+        HirExprKind::Ident(name) => {
+            if name != "." {
+                out.push((name.clone(), expr.range));
+            }
+        }
+        HirExprKind::FormulaLit { lhs, rhs } => {
+            if let Some(l) = lhs {
+                collect_formula_idents(prog, *l, out);
+            }
+            collect_formula_idents(prog, *rhs, out);
+        }
+        HirExprKind::Binary { lhs, rhs, .. } => {
+            collect_formula_idents(prog, *lhs, out);
+            collect_formula_idents(prog, *rhs, out);
+        }
+        HirExprKind::Unary { expr: inner, .. } => {
+            collect_formula_idents(prog, *inner, out);
+        }
+        HirExprKind::Call { args, .. } => {
+            for a in args {
+                if let Some(v) = a.value {
+                    collect_formula_idents(prog, v, out);
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+#[must_use]
+pub(crate) fn infer_binary_type(op: HirBinOp, lty: &XrType, rty: &XrType) -> XrType {
+    let no_na = lty.requires_no_na() && rty.requires_no_na();
+    let na = if no_na {
+        NaRefinement::NoNa
+    } else {
+        NaRefinement::MayContainNa
+    };
+    match op {
+        HirBinOp::Div => {
+            if matches!(lty, XrType::Matrix(_)) || matches!(rty, XrType::Matrix(_)) {
+                XrType::Matrix(Box::new(XrType::Numeric(NaRefinement::MayContainNa)))
+            } else {
+                XrType::Numeric(NaRefinement::MayContainNa)
+            }
+        }
+        HirBinOp::Add | HirBinOp::Sub | HirBinOp::Mul => {
+            if matches!(lty, XrType::Matrix(_)) || matches!(rty, XrType::Matrix(_)) {
+                XrType::Matrix(Box::new(XrType::Numeric(na)))
+            } else {
+                match (lty, rty) {
+                    (XrType::Integer(_), XrType::Integer(_)) => {
+                        XrType::Integer(NaRefinement::MayContainNa)
+                    }
+                    (
+                        XrType::Numeric(_),
+                        XrType::Numeric(_) | XrType::Integer(_) | XrType::Logical(_),
+                    )
+                    | (XrType::Integer(_) | XrType::Logical(_), XrType::Numeric(_)) => {
+                        XrType::Numeric(na)
+                    }
+                    _ => XrType::Dynamic,
+                }
+            }
+        }
+        HirBinOp::Seq => match (lty, rty) {
+            (XrType::Integer(_), XrType::Integer(_)) => XrType::Integer(na),
+            _ => XrType::Numeric(NaRefinement::MayContainNa),
+        },
+        HirBinOp::MatMul => XrType::Matrix(Box::new(XrType::Numeric(NaRefinement::MayContainNa))),
+        HirBinOp::Pow => XrType::Numeric(NaRefinement::MayContainNa),
+        HirBinOp::Cmp | HirBinOp::Logic => XrType::Logical(NaRefinement::MayContainNa),
+        HirBinOp::Other => XrType::Dynamic,
+    }
+}
+
+/// Infers refined container/vector types for core base R constructors without
+/// requiring explicit `<: DataFrame<{...}>` or matrix annotations.
+#[must_use]
+pub(crate) fn infer_builtin_call(
+    name: &str,
+    arg_types: &[(Option<String>, XrType, TextRange)],
+    raw_args: &[HirCallArg],
+    prog: &HirProgram,
+    pipe_lhs: Option<&XrType>,
+) -> Option<XrType> {
+    match name {
+        "data.frame" => infer_data_frame(arg_types, raw_args, prog),
+        "c" => Some(infer_c_vector(arg_types)),
+        "matrix" => Some(infer_matrix(arg_types)),
+        "diag" => Some(XrType::Matrix(Box::new(XrType::Numeric(
+            NaRefinement::NoNa,
+        )))),
+        "t" => infer_transpose(arg_types, pipe_lhs),
+        "solve" => Some(XrType::Matrix(Box::new(XrType::Numeric(
+            NaRefinement::MayContainNa,
+        )))),
+        "crossprod" | "tcrossprod" => Some(XrType::Matrix(Box::new(XrType::Numeric(
+            NaRefinement::MayContainNa,
+        )))),
+        "subset" | "head" | "tail" => infer_data_preserving(arg_types, pipe_lhs),
+        "cbind" => infer_cbind(arg_types, raw_args, prog),
+        _ => None,
+    }
+}
+
+fn infer_data_frame(
+    arg_types: &[(Option<String>, XrType, TextRange)],
+    raw_args: &[HirCallArg],
+    prog: &HirProgram,
+) -> Option<XrType> {
+    let mut fields = Vec::new();
+    for (idx, (arg_name, arg_ty, _)) in arg_types.iter().enumerate() {
+        let col_name = if let Some(n) = arg_name {
+            if matches!(
+                n.as_str(),
+                "stringsAsFactors" | "row.names" | "check.rows" | "check.names"
+            ) {
+                continue;
+            }
+            n.clone()
+        } else if let Some(raw) = raw_args.get(idx)
+            && let Some(val_id) = raw.value
+            && let HirExprKind::Ident(ident) = &prog.expr(val_id).kind
+        {
+            ident.clone()
+        } else {
+            format!("V{}", idx + 1)
+        };
+        fields.push((col_name, arg_ty.clone()));
+    }
+    Some(XrType::DataFrame(RowSchema {
+        fields,
+        open_row_var: None,
+    }))
+}
+
+fn infer_c_vector(arg_types: &[(Option<String>, XrType, TextRange)]) -> XrType {
+    if arg_types.is_empty() {
+        return XrType::Null;
+    }
+    let all_no_na = arg_types.iter().all(|(_, ty, _)| ty.requires_no_na());
+    let refinement = if all_no_na {
+        NaRefinement::NoNa
+    } else {
+        NaRefinement::MayContainNa
+    };
+
+    let mut has_int = false;
+    let mut has_num = false;
+    let mut has_char = false;
+    let mut has_logi = false;
+    let mut has_other = false;
+
+    for (_, ty, _) in arg_types {
+        match ty {
+            XrType::Integer(_) => has_int = true,
+            XrType::Numeric(_) => has_num = true,
+            XrType::Character(_) => has_char = true,
+            XrType::Logical(_) => has_logi = true,
+            _ => has_other = true,
+        }
+    }
+
+    if has_other {
+        XrType::Dynamic
+    } else if has_char {
+        XrType::Character(refinement)
+    } else if has_num {
+        XrType::Numeric(refinement)
+    } else if has_int {
+        XrType::Integer(refinement)
+    } else if has_logi {
+        XrType::Logical(refinement)
+    } else {
+        XrType::Dynamic
+    }
+}
+
+fn infer_matrix(arg_types: &[(Option<String>, XrType, TextRange)]) -> XrType {
+    let data_ty = arg_types
+        .iter()
+        .find(|(name, _, _)| name.as_deref() == Some("data"))
+        .or_else(|| arg_types.iter().find(|(name, _, _)| name.is_none()))
+        .map(|(_, ty, _)| ty.clone())
+        .unwrap_or(XrType::Logical(NaRefinement::MayContainNa));
+
+    let elem_ty = match data_ty {
+        XrType::Matrix(inner) => *inner,
+        XrType::Dynamic => XrType::Numeric(NaRefinement::MayContainNa),
+        other => other,
+    };
+    XrType::Matrix(Box::new(elem_ty))
+}
+
+fn infer_transpose(
+    arg_types: &[(Option<String>, XrType, TextRange)],
+    pipe_lhs: Option<&XrType>,
+) -> Option<XrType> {
+    let first = arg_types
+        .iter()
+        .find(|(n, _, _)| n.as_deref() == Some("x") || n.is_none())
+        .map(|(_, ty, _)| ty)
+        .or(pipe_lhs)?;
+    match first {
+        XrType::Matrix(inner) => Some(XrType::Matrix(inner.clone())),
+        _ => Some(XrType::Matrix(Box::new(XrType::Numeric(
+            NaRefinement::MayContainNa,
+        )))),
+    }
+}
+
+fn infer_data_preserving(
+    arg_types: &[(Option<String>, XrType, TextRange)],
+    pipe_lhs: Option<&XrType>,
+) -> Option<XrType> {
+    let target = arg_types
+        .iter()
+        .find(|(n, _, _)| n.as_deref() == Some("x"))
+        .or_else(|| arg_types.first())
+        .map(|(_, ty, _)| ty.clone())
+        .or_else(|| pipe_lhs.cloned())?;
+    match target {
+        XrType::DataFrame(_) | XrType::Matrix(_) => Some(target),
+        _ => None,
+    }
+}
+
+fn infer_cbind(
+    arg_types: &[(Option<String>, XrType, TextRange)],
+    raw_args: &[HirCallArg],
+    prog: &HirProgram,
+) -> Option<XrType> {
+    if arg_types.is_empty() {
+        return None;
+    }
+    let has_df = arg_types
+        .iter()
+        .any(|(_, ty, _)| matches!(ty, XrType::DataFrame(_)));
+    if has_df {
+        let mut fields = Vec::new();
+        let mut open = false;
+        for (idx, (name, ty, _)) in arg_types.iter().enumerate() {
+            match ty {
+                XrType::DataFrame(schema) => {
+                    fields.extend(schema.fields.clone());
+                    if schema.open_row_var.is_some() {
+                        open = true;
+                    }
+                }
+                other => {
+                    let col = if let Some(n) = name {
+                        n.clone()
+                    } else if let Some(raw) = raw_args.get(idx)
+                        && let Some(val_id) = raw.value
+                        && let HirExprKind::Ident(ident) = &prog.expr(val_id).kind
+                    {
+                        ident.clone()
+                    } else {
+                        format!("V{}", idx + 1)
+                    };
+                    fields.push((col, other.clone()));
+                }
+            }
+        }
+        return Some(XrType::DataFrame(RowSchema {
+            fields,
+            open_row_var: open.then_some(None),
+        }));
+    }
+    Some(XrType::Matrix(Box::new(XrType::Numeric(
+        NaRefinement::MayContainNa,
+    ))))
+}

@@ -1,0 +1,200 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://alrobles.github.io/xr/schemas/xr.diagnostic.v1.json",
+  "title": "xr DiagnosticIR v1",
+  "description": "Deterministic machine-readable diagnostic payload emitted by xr check --format agent-json and xr-mcp.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "code",
+    "severity",
+    "phase",
+    "document_version",
+    "message",
+    "primary_span",
+    "labels",
+    "facts",
+    "fixes"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "xr.diagnostic.v1"
+    },
+    "code": {
+      "type": "string",
+      "pattern": "^XR[0-9]{4}$"
+    },
+    "severity": {
+      "type": "string",
+      "enum": ["error", "warning", "info", "hint"]
+    },
+    "phase": {
+      "type": "string",
+      "enum": ["lex", "parse", "hir", "typecheck", "transpile", "pkg"]
+    },
+    "document_version": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "message": {
+      "type": "string",
+      "minLength": 1
+    },
+    "primary_span": {
+      "$ref": "#/$defs/DualSpan"
+    },
+    "labels": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/DiagnosticLabel"
+      }
+    },
+    "facts": {
+      "$ref": "#/$defs/DiagnosticFacts"
+    },
+    "fixes": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/CandidateFix"
+      }
+    }
+  },
+  "$defs": {
+    "Utf8Span1Based": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["start_line", "start_col", "end_line", "end_col"],
+      "properties": {
+        "start_line": { "type": "integer", "minimum": 1 },
+        "start_col": { "type": "integer", "minimum": 1 },
+        "end_line": { "type": "integer", "minimum": 1 },
+        "end_col": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "Utf16Span0Based": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["start_line", "start_col", "end_line", "end_col"],
+      "properties": {
+        "start_line": { "type": "integer", "minimum": 0 },
+        "start_col": { "type": "integer", "minimum": 0 },
+        "end_line": { "type": "integer", "minimum": 0 },
+        "end_col": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "DualSpan": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["file", "byte_start", "byte_end", "utf8_1based", "utf16_0based"],
+      "properties": {
+        "file": { "type": "string", "minLength": 1 },
+        "byte_start": { "type": "integer", "minimum": 0 },
+        "byte_end": { "type": "integer", "minimum": 0 },
+        "utf8_1based": { "$ref": "#/$defs/Utf8Span1Based" },
+        "utf16_0based": { "$ref": "#/$defs/Utf16Span0Based" }
+      }
+    },
+    "DiagnosticLabel": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["role", "message", "span"],
+      "properties": {
+        "role": {
+          "type": "string",
+          "enum": ["primary", "secondary", "note"]
+        },
+        "message": { "type": "string" },
+        "span": { "$ref": "#/$defs/DualSpan" }
+      }
+    },
+    "SymbolKind": {
+      "type": "string",
+      "enum": [
+        "Closure",
+        "Builtin",
+        "Special",
+        "LazyData",
+        "Promise",
+        "ActiveBinding",
+        "Local",
+        "Unknown"
+      ]
+    },
+    "ResolutionMode": {
+      "type": "string",
+      "enum": [
+        "Lexical",
+        "NamespaceExport",
+        "AttachedPackage",
+        "DataMask",
+        "DynamicFallback"
+      ]
+    },
+    "Certainty": {
+      "type": "string",
+      "enum": [
+        "ProvenClosedProfile",
+        "PossibleDynamicSearchPath"
+      ]
+    },
+    "DiagnosticFacts": {
+      "type": "object",
+      "required": [
+        "fact_type",
+        "symbol_kind",
+        "resolution_mode",
+        "certainty"
+      ],
+      "properties": {
+        "fact_type": {
+          "type": "string",
+          "enum": [
+            "TypeMismatch",
+            "MissingColumn",
+            "NullablePropagation",
+            "NaRefinementLost",
+            "SearchPathFallback",
+            "SyntaxGuardViolation"
+          ]
+        },
+        "symbol_kind": { "$ref": "#/$defs/SymbolKind" },
+        "resolution_mode": { "$ref": "#/$defs/ResolutionMode" },
+        "certainty": { "$ref": "#/$defs/Certainty" },
+        "expected": { "type": ["string", "null"] },
+        "found": { "type": ["string", "null"] },
+        "column": { "type": ["string", "null"] },
+        "symbol": { "type": ["string", "null"] },
+        "detail": { "type": ["string", "null"] }
+      },
+      "additionalProperties": false
+    },
+    "TextEdit": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["span", "replacement"],
+      "properties": {
+        "span": { "$ref": "#/$defs/DualSpan" },
+        "replacement": { "type": "string" }
+      }
+    },
+    "CandidateFix": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["title", "applicability", "preserves_comments", "edits"],
+      "properties": {
+        "title": { "type": "string", "minLength": 1 },
+        "applicability": {
+          "type": "string",
+          "enum": ["MachineApplicable", "MaybeIncorrect", "HasPlaceholders"]
+        },
+        "preserves_comments": { "type": "boolean" },
+        "edits": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/TextEdit" }
+        }
+      }
+    }
+  }
+}

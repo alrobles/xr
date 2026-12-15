@@ -1,0 +1,22 @@
+[package]
+name = "xr-stubgen"
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Out-of-process CRAN .d.xr stub generator for xr (0% libR)"
+
+[dependencies]
+anyhow = { workspace = true }
+hex = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+xr-hir = { workspace = true }
+xr-syntax = { workspace = true }
+xr-types = { workspace = true }
+
+[lints]
+workspace = true

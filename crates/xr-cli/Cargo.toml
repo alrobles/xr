@@ -1,0 +1,32 @@
+[package]
+name = "xr-cli"
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Unified MIT-licensed single-binary CLI `xr` (0% libR dependency)"
+
+[[bin]]
+name = "xr"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = { workspace = true }
+clap = { workspace = true }
+serde_json = { workspace = true }
+xr-diagnostic = { workspace = true }
+xr-mcp = { workspace = true }
+xr-pkg = { workspace = true }
+xr-stubgen = { workspace = true }
+xr-transpile = { workspace = true }
+xr-types = { workspace = true }
+xr-worker = { workspace = true }
+
+[dev-dependencies]
+serde_json = { workspace = true }
+tempfile = { workspace = true }
+
+[lints]
+workspace = true

@@ -1,0 +1,355 @@
+{
+  "schema_version": "xr.stubgen.v1",
+  "packages": [
+    {
+      "name": "dplyr",
+      "version": "1.1.4",
+      "exports_count": 292,
+      "file": "dplyr.d.xr",
+      "d_xr_sha256": "412f24fe58e51ecbc9ffe02ee8797db69df2f4d6c7fc520fa456e6e1ed072a8d"
+    },
+    {
+      "name": "ggplot2",
+      "version": "3.4.4",
+      "exports_count": 534,
+      "file": "ggplot2.d.xr",
+      "d_xr_sha256": "ad4cc8064e619f18b3bb4651237c50de1541e04c4ca05179cc61834fbfe21548"
+    },
+    {
+      "name": "tidyr",
+      "version": "1.3.1",
+      "exports_count": 69,
+      "file": "tidyr.d.xr",
+      "d_xr_sha256": "614e5c1d1cdd6336b270e2f401e7ba933a60fb3df14036ed58a634b690fe3a28"
+    },
+    {
+      "name": "purrr",
+      "version": "1.2.2",
+      "exports_count": 181,
+      "file": "purrr.d.xr",
+      "d_xr_sha256": "9eda7efe5632e104cea8d8c49c21d3e7c18447a66921b911405eaf25e6bdf822"
+    },
+    {
+      "name": "readr",
+      "version": "2.1.5",
+      "exports_count": 115,
+      "file": "readr.d.xr",
+      "d_xr_sha256": "779a58e2d250b03523d2e45046a0c118dea397fcc3363cf4ad40f106d87b1f97"
+    },
+    {
+      "name": "stringr",
+      "version": "1.5.1",
+      "exports_count": 57,
+      "file": "stringr.d.xr",
+      "d_xr_sha256": "0b9bf796aa7f6696f970a643657d8f7c4e5ab13fe8b1e76c543b33fc1fb1c775"
+    },
+    {
+      "name": "tibble",
+      "version": "3.3.1",
+      "exports_count": 45,
+      "file": "tibble.d.xr",
+      "d_xr_sha256": "a7c90922d2869b57f9f0a76c7446d73dc311790b321be6a92ec8f539e862ae85"
+    },
+    {
+      "name": "forcats",
+      "version": "1.0.0",
+      "exports_count": 38,
+      "file": "forcats.d.xr",
+      "d_xr_sha256": "c24f6575a766417a97457d277705b64b915dbc6414015957f268aeca94cd4869"
+    },
+    {
+      "name": "lubridate",
+      "version": "1.9.3",
+      "exports_count": 147,
+      "file": "lubridate.d.xr",
+      "d_xr_sha256": "110e7075f0146632a402f76207270b1c3f88d4ef65b5d3c834e6174cfbf2c4ee"
+    },
+    {
+      "name": "jsonlite",
+      "version": "2.0.0",
+      "exports_count": 23,
+      "file": "jsonlite.d.xr",
+      "d_xr_sha256": "09a6dba44231eac09966572239f319a0a31e92adbdd4636f3683d82e6589fd75"
+    },
+    {
+      "name": "httr",
+      "version": "1.4.7",
+      "exports_count": 91,
+      "file": "httr.d.xr",
+      "d_xr_sha256": "6130a9c9260180626228cc14918417d6695afa4e0da5fa28565d05b0f2cd608c"
+    },
+    {
+      "name": "httr2",
+      "version": "1.0.0",
+      "exports_count": 122,
+      "file": "httr2.d.xr",
+      "d_xr_sha256": "e822314a9f1c945c3ebd63c5791d6128e3dd6deaed9c851a12941928a67de60e"
+    },
+    {
+      "name": "curl",
+      "version": "5.2.0",
+      "exports_count": 41,
+      "file": "curl.d.xr",
+      "d_xr_sha256": "0cde9293cde1266786c9fe21901dc6a65dda3240190bb102c2daf46e4ccd62be"
+    },
+    {
+      "name": "xml2",
+      "version": "1.3.6",
+      "exports_count": 67,
+      "file": "xml2.d.xr",
+      "d_xr_sha256": "f4931713e5a5202d554ef7f25f15833be761834817a14356cd913a92ada6eb22"
+    },
+    {
+      "name": "data.table",
+      "version": "1.14.10",
+      "exports_count": 96,
+      "file": "data.table.d.xr",
+      "d_xr_sha256": "473bc20519af954db2c7ecc18e569d25f72bb91ab9d15d8fc53d8fcd015dcda7"
+    },
+    {
+      "name": "Matrix",
+      "version": "1.6.5",
+      "exports_count": 308,
+      "file": "Matrix.d.xr",
+      "d_xr_sha256": "7b686df76d30a5fe156c6024d8682b50bcd2272b25f5b79e47964e5cd77cd6e7"
+    },
+    {
+      "name": "MASS",
+      "version": "7.3.60.0.1",
+      "exports_count": 77,
+      "file": "MASS.d.xr",
+      "d_xr_sha256": "a57f4b6c8d315ccb78984a9e382a4d36001759b4820e16c5a73f9dd0ceea6f7f"
+    },
+    {
+      "name": "survival",
+      "version": "3.5.8",
+      "exports_count": 77,
+      "file": "survival.d.xr",
+      "d_xr_sha256": "bb5d70be26c84d611ef3113a0708a2adeb2ad49ee318a09f18a10cc9c862b515"
+    },
+    {
+      "name": "nlme",
+      "version": "3.1.164",
+      "exports_count": 104,
+      "file": "nlme.d.xr",
+      "d_xr_sha256": "f658f7ab5a61888672bda0399968957a89ce7bef40c6230abd3d7a481d332612"
+    },
+    {
+      "name": "mgcv",
+      "version": "1.9.1",
+      "exports_count": 183,
+      "file": "mgcv.d.xr",
+      "d_xr_sha256": "a9f5f81e6e78311f29c452126a743b9465a04cd841a77028283a1d2053acec2e"
+    },
+    {
+      "name": "lattice",
+      "version": "0.22.5",
+      "exports_count": 148,
+      "file": "lattice.d.xr",
+      "d_xr_sha256": "7e68018a411583b503a7fc5cdf700672911d2d211c5f7e600d046368633ad288"
+    },
+    {
+      "name": "boot",
+      "version": "1.3.30",
+      "exports_count": 36,
+      "file": "boot.d.xr",
+      "d_xr_sha256": "efe948c7235942991869a4e2c56ad319eeba32439311c051d9e8037cca45fd5e"
+    },
+    {
+      "name": "cluster",
+      "version": "2.1.6",
+      "exports_count": 25,
+      "file": "cluster.d.xr",
+      "d_xr_sha256": "36373d3e12261988296116b19c69083e6f64334105742492b074a317830a5eb3"
+    },
+    {
+      "name": "rpart",
+      "version": "4.1.23",
+      "exports_count": 14,
+      "file": "rpart.d.xr",
+      "d_xr_sha256": "2794119a89c8080ae498f133dc744cc8818b1848f866e7969369273f53ec4f3b"
+    },
+    {
+      "name": "nnet",
+      "version": "7.3.19",
+      "exports_count": 7,
+      "file": "nnet.d.xr",
+      "d_xr_sha256": "179f1ee4ce6baee103ea22e840ad73b221b44ba4225f1684c11d3a9ac420df86"
+    },
+    {
+      "name": "foreign",
+      "version": "0.8.86",
+      "exports_count": 17,
+      "file": "foreign.d.xr",
+      "d_xr_sha256": "0adc1ada231129a312cfea5fd7f3b880f88b9f3e71988fc42e8e2c4b93624639"
+    },
+    {
+      "name": "KernSmooth",
+      "version": "2.23.22",
+      "exports_count": 7,
+      "file": "KernSmooth.d.xr",
+      "d_xr_sha256": "d54646e089587fa13acabcb6bda87bb5617871b12dde3ba4573317b90226bcb0"
+    },
+    {
+      "name": "spatial",
+      "version": "7.3.17",
+      "exports_count": 25,
+      "file": "spatial.d.xr",
+      "d_xr_sha256": "76b6732dbf05cc5fbae493c2cf351ff859a50cbbcfc1a21b408aca5ded93b6eb"
+    },
+    {
+      "name": "cli",
+      "version": "3.6.6",
+      "exports_count": 239,
+      "file": "cli.d.xr",
+      "d_xr_sha256": "54f24b3351b902ae166b2c25ece42e5509380cc742e3353d71cd2810e1e2fc8d"
+    },
+    {
+      "name": "rlang",
+      "version": "1.3.0",
+      "exports_count": 430,
+      "file": "rlang.d.xr",
+      "d_xr_sha256": "27b3a282261fd79c2fbb580fd12ff3cbad7adae4600a9d583a9b9aa4af77f355"
+    },
+    {
+      "name": "vctrs",
+      "version": "0.7.3",
+      "exports_count": 197,
+      "file": "vctrs.d.xr",
+      "d_xr_sha256": "4a552f345036e4563d01e909886742d354c166358dc60de03fc89cd2f17c02b2"
+    },
+    {
+      "name": "lifecycle",
+      "version": "1.0.5",
+      "exports_count": 16,
+      "file": "lifecycle.d.xr",
+      "d_xr_sha256": "b36623c5105ab7df1c3b3345fc1f25ecb74a5e6a9448fad094c647a01ba84511"
+    },
+    {
+      "name": "glue",
+      "version": "1.8.1",
+      "exports_count": 16,
+      "file": "glue.d.xr",
+      "d_xr_sha256": "e11f90dfbbdcd4a293c93971da6c488fe63bea5b826fffc32c94e76102edb603"
+    },
+    {
+      "name": "magrittr",
+      "version": "2.0.5",
+      "exports_count": 36,
+      "file": "magrittr.d.xr",
+      "d_xr_sha256": "ead67d320567ff717540d8d98820006a291c5896a31642ac8cf067dfe6c42157"
+    },
+    {
+      "name": "pillar",
+      "version": "1.11.1",
+      "exports_count": 46,
+      "file": "pillar.d.xr",
+      "d_xr_sha256": "804943d568150a8021476c0759cbe0f9a0abcbcdc08ea8eec5ed8c757294efb0"
+    },
+    {
+      "name": "pkgconfig",
+      "version": "2.0.3",
+      "exports_count": 3,
+      "file": "pkgconfig.d.xr",
+      "d_xr_sha256": "24059056958e3e954ad31773f354632bb556dc5c5f2d7eeac80c9dfd9baba021"
+    },
+    {
+      "name": "R6",
+      "version": "2.6.1",
+      "exports_count": 3,
+      "file": "R6.d.xr",
+      "d_xr_sha256": "152a557228a9af4ae5e0405a8ffc087b2d04a621b6b2eb18b7eb191e47a15fcb"
+    },
+    {
+      "name": "withr",
+      "version": "3.0.3",
+      "exports_count": 79,
+      "file": "withr.d.xr",
+      "d_xr_sha256": "660c999f4a5ccff1faadc208c35d244d3f67f429759039003f281f3504b3c9df"
+    },
+    {
+      "name": "digest",
+      "version": "0.6.34",
+      "exports_count": 9,
+      "file": "digest.d.xr",
+      "d_xr_sha256": "c154b8cd681040a97d9f53dbea115100a24165275d82eeef940a640522d01158"
+    },
+    {
+      "name": "scales",
+      "version": "1.3.0",
+      "exports_count": 189,
+      "file": "scales.d.xr",
+      "d_xr_sha256": "fc520c78576949b38822d901d90076abcae985028588edeb19493144238573e0"
+    },
+    {
+      "name": "gtable",
+      "version": "0.3.4",
+      "exports_count": 18,
+      "file": "gtable.d.xr",
+      "d_xr_sha256": "2d93ea7579aa8446ae32220fb0baec2d6855f8602078609ed985e73e528201a4"
+    },
+    {
+      "name": "isoband",
+      "version": "0.2.7",
+      "exports_count": 16,
+      "file": "isoband.d.xr",
+      "d_xr_sha256": "e296703395c1da079840bf199d5ace7772c29d5a88ac6329b76f342e678d3aeb"
+    },
+    {
+      "name": "farver",
+      "version": "2.1.1",
+      "exports_count": 13,
+      "file": "farver.d.xr",
+      "d_xr_sha256": "61dfc674431c55893188b945a892eb4cf9b3a8c2cd064092a7121f844c67adbd"
+    },
+    {
+      "name": "labeling",
+      "version": "0.4.3",
+      "exports_count": 10,
+      "file": "labeling.d.xr",
+      "d_xr_sha256": "04de3b8df94b4142a5013f558de53b05644423d4886d6d36f44b3ba8985cbcdb"
+    },
+    {
+      "name": "munsell",
+      "version": "0.5.0",
+      "exports_count": 25,
+      "file": "munsell.d.xr",
+      "d_xr_sha256": "a0da4916cea0011fed4d68fc7e20ba6b063ccdf65447028fefb44acc02438d65"
+    },
+    {
+      "name": "RColorBrewer",
+      "version": "1.1.3",
+      "exports_count": 4,
+      "file": "RColorBrewer.d.xr",
+      "d_xr_sha256": "a362c58558873f7fccc9f750c304138c87f443a55df28806f91b31a21e9770cf"
+    },
+    {
+      "name": "viridisLite",
+      "version": "0.4.2",
+      "exports_count": 10,
+      "file": "viridisLite.d.xr",
+      "d_xr_sha256": "388937976b8b17f251e09211524d43febd991a8e5e2733aecad350a80861cd5d"
+    },
+    {
+      "name": "generics",
+      "version": "0.1.3",
+      "exports_count": 39,
+      "file": "generics.d.xr",
+      "d_xr_sha256": "c4debab1eb7a956eaebc8a12b4e4e84a85b8b3e1ab4eb2f2b71ce357b19fad5a"
+    },
+    {
+      "name": "tidyselect",
+      "version": "1.2.1",
+      "exports_count": 29,
+      "file": "tidyselect.d.xr",
+      "d_xr_sha256": "e58aeab7f37fb5f17730c276e132b5ce9ced0f7ff06d03885455aaeaff5e6297"
+    },
+    {
+      "name": "hms",
+      "version": "1.1.3",
+      "exports_count": 12,
+      "file": "hms.d.xr",
+      "d_xr_sha256": "0640a40576728f34089e78017fd8ca48036db152b8d1fe5fef0f25138e7259ae"
+    }
+  ]
+}

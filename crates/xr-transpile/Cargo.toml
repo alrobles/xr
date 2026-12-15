@@ -1,0 +1,21 @@
+[package]
+name = "xr-transpile"
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Type erasure and CRAN package emitter (xr build --cran)"
+
+[dependencies]
+anyhow = { workspace = true }
+xr-syntax = { workspace = true }
+
+[dev-dependencies]
+proptest = { workspace = true }
+tempfile = { workspace = true }
+xr-oracle-harness = { workspace = true }
+
+[lints]
+workspace = true

@@ -1,0 +1,89 @@
+# Tier-0 curated headers for base R datasets and core functions (Sprint 2 + M3 Ergonomics)
+
+iris <: DataFrame<{ Sepal.Length: Numeric!na, Sepal.Width: Numeric!na, Petal.Length: Numeric!na, Petal.Width: Numeric!na, Species: Character!na }> <- iris
+mtcars <: DataFrame<{ mpg: Numeric!na, cyl: Numeric!na, disp: Numeric!na, hp: Numeric!na, drat: Numeric!na, wt: Numeric!na, qsec: Numeric!na, vs: Numeric!na, am: Numeric!na, gear: Numeric!na, carb: Numeric!na }> <- mtcars
+airquality <: DataFrame<{ Ozone: Integer, Solar.R: Integer, Wind: Numeric!na, Temp: Integer!na, Month: Integer!na, Day: Integer!na }> <- airquality
+ToothGrowth <: DataFrame<{ len: Numeric!na, supp: Character!na, dose: Numeric!na }> <- ToothGrowth
+PlantGrowth <: DataFrame<{ weight: Numeric!na, group: Character!na }> <- PlantGrowth
+
+sum <- function(x: Numeric, ...: Dynamic, na.rm: Logical = FALSE): Numeric!na { x }
+mean <- function(x: Numeric, na.rm: Logical = FALSE): Numeric { x }
+sd <- function(x: Numeric, na.rm: Logical = FALSE): Numeric { x }
+var <- function(x: Numeric, na.rm: Logical = FALSE): Numeric { x }
+median <- function(x: Numeric, na.rm: Logical = FALSE): Numeric { x }
+min <- function(x: Numeric, ...: Dynamic, na.rm: Logical = FALSE): Numeric!na { x }
+max <- function(x: Numeric, ...: Dynamic, na.rm: Logical = FALSE): Numeric!na { x }
+abs <- function(x: Numeric): Numeric { x }
+sqrt <- function(x: Numeric): Numeric { x }
+log <- function(x: Numeric, ...: Dynamic): Numeric { x }
+exp <- function(x: Numeric): Numeric { x }
+round <- function(x: Numeric, digits: Dynamic = 0): Numeric { x }
+length <- function(x: Dynamic): Integer!na { 0L }
+nrow <- function(x: Dynamic): Integer? { 0L }
+ncol <- function(x: Dynamic): Integer? { 0L }
+dim <- function(x: Dynamic): Integer? { NULL }
+colnames <- function(x: Dynamic): Character? { NULL }
+names <- function(x: Dynamic): Character? { NULL }
+c <- function(...: Dynamic): Dynamic { NULL }
+list <- function(...: Dynamic): Dynamic { NULL }
+data.frame <- function(...: Dynamic): Dynamic { NULL }
+cbind <- function(...: Dynamic): Dynamic { NULL }
+rbind <- function(...: Dynamic): Dynamic { NULL }
+seq <- function(from: Dynamic, to: Dynamic? = NULL, by: Dynamic = 1, ...: Dynamic): Numeric!na { 1 }
+seq_len <- function(length.out: Numeric? = 1): Integer!na { 1L }
+rep <- function(x: Dynamic, times: Dynamic = 1, ...: Dynamic): Dynamic { x }
+set.seed <- function(seed: Numeric, ...: Dynamic): Dynamic { NULL }
+rnorm <- function(n: Numeric?, mean: Numeric = 0, sd: Numeric = 1): Numeric!na { mean }
+runif <- function(n: Numeric?, min: Numeric = 0, max: Numeric = 1): Numeric!na { min }
+rbinom <- function(n: Numeric?, size: Numeric, prob: Numeric): Integer!na { 0L }
+rpois <- function(n: Numeric?, lambda: Numeric): Integer!na { 0L }
+rexp <- function(n: Numeric?, rate: Numeric = 1): Numeric!na { rate }
+sample <- function(x: Dynamic, size: Numeric? = NULL, replace: Logical!na = FALSE): Dynamic { x }
+cov <- function(x: Dynamic, y: Dynamic? = NULL): Dynamic { x }
+cor <- function(x: Dynamic, y: Dynamic? = NULL): Dynamic { x }
+quantile <- function(x: Numeric, na.rm: Logical = FALSE): Numeric { x }
+summary <- function(object: Dynamic): Dynamic { object }
+matrix <- function(data: Dynamic = NA, nrow: Numeric? = 1, ncol: Numeric? = 1, byrow: Logical = FALSE, ...: Dynamic): Dynamic { data }
+diag <- function(x: Dynamic = 1, nrow: Numeric? = NULL, ncol: Numeric? = NULL): Dynamic { x }
+t <- function(x: Dynamic): Dynamic { x }
+solve <- function(a: Dynamic, b: Dynamic? = NULL): Dynamic { a }
+det <- function(x: Dynamic): Numeric!na { 0 }
+crossprod <- function(x: Dynamic, y: Dynamic? = NULL): Dynamic { x }
+tcrossprod <- function(x: Dynamic, y: Dynamic? = NULL): Dynamic { x }
+rowSums <- function(x: Dynamic, na.rm: Logical = FALSE): Numeric { 0 }
+colSums <- function(x: Dynamic, na.rm: Logical = FALSE): Numeric { 0 }
+rowMeans <- function(x: Dynamic, na.rm: Logical = FALSE): Numeric { 0 }
+colMeans <- function(x: Dynamic, na.rm: Logical = FALSE): Numeric { 0 }
+is.null <- function(x: Dynamic): Logical!na { FALSE }
+is.na <- function(x: Dynamic): Logical!na { FALSE }
+as.numeric <- function(x: Dynamic): Numeric { 0 }
+as.integer <- function(x: Dynamic): Integer { 0L }
+as.character <- function(x: Dynamic): Character { "" }
+identity <- function(x: Dynamic): Dynamic { x }
+head <- function(x: Dynamic, n: Numeric = 6): Dynamic { x }
+tail <- function(x: Dynamic, n: Numeric = 6): Dynamic { x }
+subset <- function(x: Dynamic, subset: Logical): Dynamic { x }
+lm <- function(formula: Formula, data: Dynamic): Dynamic { NULL }
+predict <- function(object: Dynamic, newdata: Dynamic? = NULL): Dynamic { NULL }
+print <- function(x: Dynamic): Dynamic { x }
+cat <- function(...: Dynamic): Dynamic { NULL }
+paste <- function(...: Dynamic): Character!na { "" }
+paste0 <- function(...: Dynamic): Character!na { "" }
+sprintf <- function(fmt: Character!na, ...: Dynamic): Character!na { "" }
+message <- function(...: Dynamic): Dynamic { NULL }
+warning <- function(...: Dynamic): Dynamic { NULL }
+stop <- function(...: Dynamic): Dynamic { NULL }
+str <- function(object: Dynamic): Dynamic { NULL }
+class <- function(x: Dynamic): Character!na { "" }
+typeof <- function(x: Dynamic): Character!na { "" }
+plot <- function(x: Dynamic, y: Dynamic? = NULL, ...: Dynamic): Dynamic { NULL }
+hist <- function(x: Dynamic, ...: Dynamic): Dynamic { NULL }
+boxplot <- function(x: Dynamic, ...: Dynamic): Dynamic { NULL }
+barplot <- function(height: Dynamic, ...: Dynamic): Dynamic { NULL }
+lines <- function(x: Dynamic, y: Dynamic? = NULL, ...: Dynamic): Dynamic { NULL }
+points <- function(x: Dynamic, y: Dynamic? = NULL, ...: Dynamic): Dynamic { NULL }
+abline <- function(...: Dynamic): Dynamic { NULL }
+legend <- function(...: Dynamic): Dynamic { NULL }
+grid <- function(...: Dynamic): Dynamic { NULL }
+title <- function(...: Dynamic): Dynamic { NULL }
+par <- function(...: Dynamic): Dynamic { NULL }

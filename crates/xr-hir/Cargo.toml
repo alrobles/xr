@@ -1,0 +1,16 @@
+[package]
+name = "xr-hir"
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "O(N) bumpalo arena HIR lowering consuming canonical xr-syntax RSyntaxNode"
+
+[dependencies]
+bumpalo = { workspace = true }
+xr-syntax = { workspace = true }
+
+[lints]
+workspace = true

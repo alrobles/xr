@@ -1,0 +1,25 @@
+[package]
+name = "xr-diagnostic"
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "DiagnosticIR v1, UTF-8/UTF-16 dual spans, certainty-guarded fixes, and static xr explain"
+
+[dependencies]
+annotate-snippets = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+xr-syntax = { workspace = true }
+
+[dev-dependencies]
+insta = { workspace = true }
+jsonschema = { workspace = true }
+xr-hir = { workspace = true }
+xr-oracle-harness = { workspace = true }
+xr-transpile = { workspace = true }
+
+[lints]
+workspace = true

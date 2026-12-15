@@ -1,0 +1,92 @@
+---
+source: crates/xr-diagnostic/tests/sprint1_diagnostics.rs
+expression: value.clone()
+---
+{
+  "code": "XR0104",
+  "document_version": 7,
+  "facts": {
+    "certainty": "PossibleDynamicSearchPath",
+    "column": null,
+    "detail": "stats::df is a function, not a data value",
+    "expected": "data.frame",
+    "fact_type": "SearchPathFallback",
+    "found": "closure",
+    "resolution_mode": "DynamicFallback",
+    "symbol": "df",
+    "symbol_kind": "Closure"
+  },
+  "fixes": [
+    {
+      "applicability": "MaybeIncorrect",
+      "edits": [
+        {
+          "replacement": "stats::df",
+          "span": {
+            "byte_end": 21,
+            "byte_start": 19,
+            "file": "sample.xr",
+            "utf16_0based": {
+              "end_col": 3,
+              "end_line": 1,
+              "start_col": 1,
+              "start_line": 1
+            },
+            "utf8_1based": {
+              "end_col": 4,
+              "end_line": 2,
+              "start_col": 2,
+              "start_line": 2
+            }
+          }
+        }
+      ],
+      "preserves_comments": true,
+      "title": "Qualify with stats::df"
+    }
+  ],
+  "labels": [
+    {
+      "message": "dynamic search-path fallback",
+      "role": "primary",
+      "span": {
+        "byte_end": 21,
+        "byte_start": 19,
+        "file": "sample.xr",
+        "utf16_0based": {
+          "end_col": 3,
+          "end_line": 1,
+          "start_col": 1,
+          "start_line": 1
+        },
+        "utf8_1based": {
+          "end_col": 4,
+          "end_line": 2,
+          "start_col": 2,
+          "start_line": 2
+        }
+      }
+    }
+  ],
+  "message": "Unbound 'df' falls back to stats::df closure on the search path",
+  "phase": "typecheck",
+  "primary_span": {
+    "byte_end": 21,
+    "byte_start": 19,
+    "file": "sample.xr",
+    "utf16_0based": {
+      "end_col": 3,
+      "end_line": 1,
+      "start_col": 1,
+      "start_line": 1
+    },
+    "utf8_1based": {
+      "end_col": 4,
+      "end_line": 2,
+      "start_col": 2,
+      "start_line": 2
+    }
+  },
+  "schema_version": "xr.diagnostic.v1",
+  "severity": "warning"
+}

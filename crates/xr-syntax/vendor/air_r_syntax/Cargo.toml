@@ -1,0 +1,16 @@
+[package]
+name = "air_r_syntax"
+version = "0.1.0"
+authors = ["Posit Software, PBC"]
+edition.workspace = true
+rust-version.workspace = true
+description = "SyntaxKind and common rowan definitions for air_r_parser (vendored for xr)"
+license = "MIT"
+publish = false
+
+[dependencies]
+biome_rowan = { workspace = true, features = ["serde"] }
+serde = { workspace = true, features = ["derive"] }
+
+[lints]
+workspace = true

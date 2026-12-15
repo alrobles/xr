@@ -1,0 +1,68 @@
+[workspace]
+resolver = "2"
+members = [
+  "crates/xr-syntax",
+  "crates/xr-syntax/vendor/air_r_syntax",
+  "crates/xr-syntax/vendor/air_r_factory",
+  "crates/xr-syntax/vendor/air_r_parser",
+  "crates/xr-diagnostic",
+  "crates/xr-hir",
+  "crates/xr-types",
+  "crates/xr-transpile",
+  "crates/xr-pkg",
+  "crates/xr-mcp",
+  "crates/xr-cli",
+  "crates/xr-worker",
+  "crates/xr-oracle-harness",
+  "crates/xr-stubgen",
+]
+
+[workspace.package]
+version = "0.1.0"
+authors = ["alrobles Factory"]
+edition = "2024"
+rust-version = "1.100"
+license = "MIT"
+repository = "https://github.com/alrobles/xr"
+
+[workspace.dependencies]
+air_r_factory = { path = "./crates/xr-syntax/vendor/air_r_factory" }
+air_r_parser = { path = "./crates/xr-syntax/vendor/air_r_parser" }
+air_r_syntax = { path = "./crates/xr-syntax/vendor/air_r_syntax" }
+xr-syntax = { path = "./crates/xr-syntax" }
+xr-diagnostic = { path = "./crates/xr-diagnostic" }
+xr-hir = { path = "./crates/xr-hir" }
+xr-types = { path = "./crates/xr-types" }
+xr-transpile = { path = "./crates/xr-transpile" }
+xr-pkg = { path = "./crates/xr-pkg" }
+xr-mcp = { path = "./crates/xr-mcp" }
+xr-worker = { path = "./crates/xr-worker" }
+xr-oracle-harness = { path = "./crates/xr-oracle-harness" }
+xr-stubgen = { path = "./crates/xr-stubgen" }
+
+# Single canonical Biome CST revision (matches air @ 7c001ea, zero duplicates)
+biome_diagnostics = { git = "https://github.com/biomejs/biome", rev = "9d3f750b8931f697f5839bdc2a033bfd8cccfe97" }
+biome_parser = { git = "https://github.com/biomejs/biome", rev = "9d3f750b8931f697f5839bdc2a033bfd8cccfe97" }
+biome_rowan = { git = "https://github.com/biomejs/biome", rev = "9d3f750b8931f697f5839bdc2a033bfd8cccfe97" }
+biome_text_size = { git = "https://github.com/biomejs/biome", rev = "9d3f750b8931f697f5839bdc2a033bfd8cccfe97" }
+
+annotate-snippets = "0.11"
+anyhow = "1.0.104"
+bumpalo = "3.16"
+clap = { version = "4.5.20", features = ["derive"] }
+flate2 = "1.0"
+hex = "0.4"
+insta = { version = "1.40.0", features = ["json"] }
+jsonschema = { version = "0.29", default-features = false }
+proptest = "1.5"
+rustc-hash = "2.1.0"
+serde = { version = "1.0.215", features = ["derive"] }
+serde_json = "1.0.132"
+sha2 = "0.10"
+tar = "0.4"
+tempfile = "3.9.0"
+toml = "0.8"
+unicode-ident = "1.0"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }

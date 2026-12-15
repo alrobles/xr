@@ -1,0 +1,23 @@
+[package]
+name = "xr-types"
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Gradual type domain for xr (T?/T!na/missing, trivalent RowSchema, |> and df$col)"
+
+[dependencies]
+rustc-hash = { workspace = true }
+serde = { workspace = true }
+xr-diagnostic = { workspace = true }
+xr-hir = { workspace = true }
+xr-syntax = { workspace = true }
+
+[dev-dependencies]
+jsonschema = { workspace = true }
+serde_json = { workspace = true }
+
+[lints]
+workspace = true

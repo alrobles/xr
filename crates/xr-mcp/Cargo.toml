@@ -1,0 +1,23 @@
+[package]
+name = "xr-mcp"
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "MCP & incremental LSP frontend over xr-syntax, xr-hir, and xr-diagnostic"
+
+[dependencies]
+anyhow = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+xr-diagnostic = { workspace = true }
+xr-hir = { workspace = true }
+xr-pkg = { workspace = true }
+xr-syntax = { workspace = true }
+xr-transpile = { workspace = true }
+xr-types = { workspace = true }
+
+[lints]
+workspace = true

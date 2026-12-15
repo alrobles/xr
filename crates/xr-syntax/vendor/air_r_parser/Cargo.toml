@@ -1,0 +1,22 @@
+[package]
+name = "air_r_parser"
+version = "0.1.0"
+authors = ["Posit Software, PBC"]
+edition.workspace = true
+rust-version.workspace = true
+description = "Air R parser (vendored for xr)"
+license = "MIT"
+publish = false
+
+[dependencies]
+air_r_factory = { workspace = true }
+air_r_syntax = { workspace = true }
+biome_parser = { workspace = true }
+biome_rowan = { workspace = true }
+unicode-ident = { workspace = true }
+
+[dev-dependencies]
+biome_diagnostics = { workspace = true }
+
+[lints]
+workspace = true

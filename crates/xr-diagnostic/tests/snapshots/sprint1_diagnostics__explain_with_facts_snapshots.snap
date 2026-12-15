@@ -1,0 +1,9 @@
+---
+source: crates/xr-diagnostic/tests/sprint1_diagnostics.rs
+expression: "render_explain_with_facts(&diag).expect(\"XR0104 template\")"
+---
+XR0104 — Unbound symbol fell back to a package closure
+
+'df' is not bound locally, so findVar fell back to the search path and found a package closure instead of a data value.
+
+Remediation: Define 'df' locally or qualify the intended package object (e.g., 'stats::df'); certainty: PossibleDynamicSearchPath.

@@ -1,0 +1,10 @@
+---
+source: crates/xr-diagnostic/tests/sprint1_diagnostics.rs
+expression: "render_human(&diag, &source)"
+---
+warning[XR0104]: Unbound 'df' falls back to stats::df closure on the search path
+ --> sample.xr:2:2
+  |
+2 |     df <- stats::df  # fallback
+  | -- Unbound 'df' falls back to stats::df closure on the search path
+  |
