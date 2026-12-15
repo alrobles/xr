@@ -73,7 +73,9 @@ options(
 options(device = function(...) {
   tf <- tempfile(pattern = "xr_plot_", fileext = ".svg")
   before_dev <- grDevices::dev.cur()
-  suppressWarnings(tryCatch(grDevices::svg(filename = tf, width = 7, height = 4.6, bg = "#ffffff"), error = function(e) NULL))
+  if (!identical(.Platform$OS.type, "windows")) {
+    suppressWarnings(tryCatch(grDevices::svg(filename = tf, width = 7, height = 4.6, bg = "#ffffff"), error = function(e) NULL))
+  }
   if (grDevices::dev.cur() > before_dev) {
     tryCatch(grDevices::dev.control(displaylist = "enable"), error = function(e) NULL)
     .xr_plot_state$tf <- tf

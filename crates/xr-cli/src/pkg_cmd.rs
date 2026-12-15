@@ -304,7 +304,7 @@ pub fn cmd_run(
                 .replace('\\', "/")
                 .replace('"', "\\\"");
             format!(
-                ".xr_plot_out <- \"{clean}\"; .xr_plot_before <- grDevices::dev.cur(); suppressWarnings(tryCatch(grDevices::svg(filename = .xr_plot_out, width = 7, height = 4.6, bg = \"#ffffff\"), error = function(e) NULL)); if (grDevices::dev.cur() <= .xr_plot_before) {{ .xr_pdf_tmp <- tempfile(fileext = \".pdf\"); suppressWarnings(tryCatch(grDevices::pdf(file = .xr_pdf_tmp, width = 7, height = 4.6, bg = \"#ffffff\"), error = function(e) NULL)) }} else {{ .xr_pdf_tmp <- \"\" }}\n"
+                ".xr_plot_out <- \"{clean}\"; .xr_plot_before <- grDevices::dev.cur(); if (!identical(.Platform$OS.type, \"windows\")) {{ suppressWarnings(tryCatch(grDevices::svg(filename = .xr_plot_out, width = 7, height = 4.6, bg = \"#ffffff\"), error = function(e) NULL)) }}; if (grDevices::dev.cur() <= .xr_plot_before) {{ .xr_pdf_tmp <- tempfile(fileext = \".pdf\"); suppressWarnings(tryCatch(grDevices::pdf(file = .xr_pdf_tmp, width = 7, height = 4.6, bg = \"#ffffff\"), error = function(e) NULL)) }} else {{ .xr_pdf_tmp <- \"\" }}\n"
             )
         })
         .unwrap_or_default();
