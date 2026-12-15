@@ -7,14 +7,14 @@
 ### A. Installed-CRAN Replication Nodes (3 Nodes, `fallback=false`)
 | KU Node | Tier | CRAN-50 Installed | Fallback | Rd Examples | FP Rate (`< 2.00%`) | 1M-Row Slice (`query_us` / `wall_ms`, `< 50 ms`) | Workspace Suites |
 |---|---|---:|---|---:|---:|---:|---|
-| `ku-node-1` | Full CRAN (`50/50`) | `50/50` | `false` | `183` | `0.55%` (`1/183`) | `2960 µs` / `3.10 ms` | `PASS` |
-| `ku-node-3` | Partial CRAN (`41/50`) | `41/50` | `false` | `149` | `0.67%` (`1/149`) | `2382 µs` / `2.49 ms` | `PASS` (`-j 4`) |
-| `ku-node-4` | Partial CRAN (`41/50`) | `41/50` | `false` | `149` | `0.67%` (`1/149`) | `5026 µs` / `5.21 ms` | `PASS` |
+| `reumanlab` | Full CRAN (`50/50`) | `50/50` | `false` | `183` | `0.55%` (`1/183`) | `2960 µs` / `3.10 ms` | `PASS` |
+| `reumanlab-gamma` | Partial CRAN (`41/50`) | `41/50` | `false` | `149` | `0.67%` (`1/149`) | `2382 µs` / `2.49 ms` | `PASS` (`-j 4`) |
+| `reumanlab-delta` | Partial CRAN (`41/50`) | `41/50` | `false` | `149` | `0.67%` (`1/149`) | `5026 µs` / `5.21 ms` | `PASS` |
 
 ### B. Base-R Graceful-Degradation Fallback Node (1 Node, `fallback=true`)
 | KU Node | Tier | CRAN-50 Installed | Fallback | Rd Examples | FP Rate (`< 2.00%`) | 1M-Row Slice (`query_us` / `wall_ms`, `< 50 ms`) | Workspace Suites |
 |---|---|---:|---|---:|---:|---:|---|
-| `ku-node-2` | Base-R Fallback (`0/50`) | `0/50` | `true` | `280` | `1.79%` (`5/280`) | `3721 µs` / `3.83 ms` | `PASS` |
+| `reumanlab-alpha` | Base-R Fallback (`0/50`) | `0/50` | `true` | `280` | `1.79%` (`5/280`) | `3721 µs` / `3.83 ms` | `PASS` |
 
 ## Scope & Integrity Notes
 - **CRAN-50 Differential Corpus (`cargo test -p xr-oracle-harness --test m4_cran50_corpus -- --nocapture`):** `0` parse errors and `0` transpile mismatches on all 4 KU nodes. 2/50 packages carry explicit `Formula`/`Scoped` contracts in `crates/xr-types/src/cran_stubs.rs`; 48/50 use harvested signatures with gradual `Dynamic` parameters.

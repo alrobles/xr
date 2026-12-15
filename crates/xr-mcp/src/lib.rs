@@ -1,5 +1,6 @@
 //! Incremental static checking pipeline for MCP and CLI (`xr-syntax -> xr-hir -> xr-types -> xr-diagnostic`).
 
+pub mod lib_stubs;
 pub mod pkg_check;
 pub mod server;
 
@@ -107,6 +108,95 @@ pub fn check_source_with_bindings(
             total_us,
         },
         bindings,
+    )
+}
+
+/// Check a single `.xr`/`.R` script using `.xr/library` stubs from its nearest project root.
+#[must_use]
+pub fn check_source_in_project(
+    file_path: &std::path::Path,
+    source: &str,
+    document_version: u64,
+) -> (Vec<DiagnosticIr>, CheckTimings) {
+    let Some(root) = lib_stubs::find_project_root_for_file(file_path) else {
+        return check_source_with_timings(&file_path.to_string_lossy(), source, document_version);
+    };
+    let lib_dir = root.join(".xr").join("library");
+    if !lib_dir.is_dir() {
+        return check_source_with_timings(&file_path.to_string_lossy(), source, document_version);
+    }
+
+    let t_total = Instant::now();
+    let t_parse = Instant::now();
+    let parsed = parse(source, RParserOptions::default());
+    let syntax = parsed.syntax();
+    let parse_errors = collect_parse_errors(&parsed);
+    let parse_us = t_parse.elapsed().as_micros();
+
+    let file_str = file_path.to_string_lossy();
+    let index = SourceLineIndex::new(source);
+    let mut diagnostics = Vec::new();
+    for err in parse_errors {
+        let span = index.span_for_range(&file_str, err.range);
+        let (code, message) = split_xr_error_prefix(&err.message);
+        diagnostics.push(DiagnosticIr::with_fixes(
+            code,
+            Severity::Error,
+            CompilerPhase::Parse,
+            document_version,
+            message,
+            span,
+            Vec::new(),
+            DiagnosticFacts {
+                fact_type: FactType::SyntaxGuardViolation,
+                symbol_kind: SymbolKind::Unknown,
+                resolution_mode: ResolutionMode::Lexical,
+                certainty: Certainty::ProvenClosedProfile,
+                expected: None,
+                found: None,
+                column: None,
+                symbol: None,
+                detail: Some("air_r_parser syntax error".to_string()),
+            },
+            Vec::new(),
+        ));
+    }
+
+    let t_hir = Instant::now();
+    let prog = lower_program(&syntax);
+    let hir_us = t_hir.elapsed().as_micros();
+
+    let t_tc = Instant::now();
+    let lib_exports = xr_pkg::discover_library_exports(&lib_dir);
+    let extra_package_exports: Vec<(String, Vec<String>)> = lib_exports
+        .into_iter()
+        .map(|(k, v)| (k, v.into_iter().collect()))
+        .collect();
+    let extra_package_stubs = lib_stubs::load_materialized_library_stubs(&lib_dir);
+    let seed = xr_types::PackageSeedEnv {
+        extra_package_exports,
+        extra_package_stubs,
+        ..Default::default()
+    };
+    let checked =
+        xr_types::check_program_with_package_env(&file_str, source, document_version, &prog, &seed);
+    let bound_names: Vec<String> = checked.bindings.iter().map(|(n, _)| n.clone()).collect();
+    let lint_diags = lint_syntax_tree(&syntax, &file_str, source, document_version, &bound_names);
+    let typecheck_us = t_tc.elapsed().as_micros();
+
+    if diagnostics.is_empty() {
+        diagnostics.extend(checked.diagnostics);
+        diagnostics.extend(lint_diags);
+    }
+    let total_us = t_total.elapsed().as_micros();
+    (
+        diagnostics,
+        CheckTimings {
+            parse_us,
+            hir_us,
+            typecheck_us,
+            total_us,
+        },
     )
 }
 

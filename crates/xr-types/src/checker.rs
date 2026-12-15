@@ -92,6 +92,7 @@ pub(crate) struct Checker<'a> {
     pub(crate) prog: &'a HirProgram,
     pub(crate) aliases: FxHashMap<String, XrType>,
     pub(crate) env: FxHashMap<String, XrType>,
+    pub(crate) extra_stubs: FxHashMap<String, Vec<(String, XrType)>>,
     pub(crate) has_dynamic_search_path: bool,
     pub(crate) diagnostics: Vec<DiagnosticIr>,
 }
@@ -111,6 +112,7 @@ impl<'a> Checker<'a> {
             prog,
             aliases: FxHashMap::default(),
             env: FxHashMap::default(),
+            extra_stubs: FxHashMap::default(),
             has_dynamic_search_path: false,
             diagnostics: Vec::new(),
         }
@@ -352,9 +354,13 @@ impl<'a> Checker<'a> {
                 )
             }
             HirExprKind::FormulaLit { .. } => XrType::Formula,
-            HirExprKind::NamespaceRef { package, symbol } => {
-                crate::cran_stubs::lookup_package_symbol(package, symbol).unwrap_or(XrType::Dynamic)
-            }
+            HirExprKind::NamespaceRef { package, symbol } => self
+                .extra_stubs
+                .get(package)
+                .and_then(|stubs| stubs.iter().find(|(s, _)| s == symbol))
+                .map(|(_, ty)| ty.clone())
+                .or_else(|| crate::cran_stubs::lookup_package_symbol(package, symbol))
+                .unwrap_or(XrType::Dynamic),
             HirExprKind::AssignColumn {
                 base,
                 column,

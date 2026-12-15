@@ -48,6 +48,7 @@ pub fn check_package_dir(pkg_dir: &Path) -> anyhow::Result<PackageCheckReport> {
 
     let lib_dir = pkg_dir.join(".xr").join("library");
     let lib_exports = discover_library_exports(&lib_dir);
+    let extra_package_stubs = crate::lib_stubs::load_materialized_library_stubs(&lib_dir);
     let materialized_packages: Vec<String> = lib_exports.keys().cloned().collect();
     let extra_package_exports: Vec<(String, Vec<String>)> = lib_exports
         .iter()
@@ -177,6 +178,7 @@ pub fn check_package_dir(pkg_dir: &Path) -> anyhow::Result<PackageCheckReport> {
         imported_packages: imported_packages.clone(),
         imported_symbols: imported_symbols.clone(),
         extra_package_exports: extra_package_exports.clone(),
+        extra_package_stubs: extra_package_stubs.clone(),
     };
 
     let mut all_aliases: Vec<(String, XrType)> = Vec::new();
@@ -224,6 +226,7 @@ pub fn check_package_dir(pkg_dir: &Path) -> anyhow::Result<PackageCheckReport> {
         imported_packages,
         imported_symbols,
         extra_package_exports,
+        extra_package_stubs,
     };
     let bound_names: Vec<String> = seed_p2.bindings.iter().map(|(n, _)| n.clone()).collect();
 

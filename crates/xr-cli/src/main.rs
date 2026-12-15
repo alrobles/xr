@@ -1,5 +1,6 @@
 //! `xr` (Extended R) single-binary CLI entrypoint (MIT, 0% libR).
 
+mod pkg_cmd;
 mod repl;
 
 use std::fs;
@@ -11,7 +12,7 @@ use clap::{Parser, Subcommand, ValueEnum};
 use xr_diagnostic::{
     Certainty, FixApplicability, Severity, explain_code, render_human, validate_and_apply_fix,
 };
-use xr_mcp::check_source_with_timings;
+use xr_mcp::{check_source_in_project, check_source_with_timings};
 use xr_mcp::pkg_check::{check_package_dir, resolve_package_dir};
 use xr_pkg::{CasStore, XrLockfile, materialize_offline_library};
 use xr_transpile::{build_cran_target, format_xr_source};
@@ -100,6 +101,74 @@ enum Commands {
         #[arg(long)]
         out: Option<PathBuf>,
     },
+    /// Initialize a new xr.toml project
+    Init {
+        #[arg(default_value = ".")]
+        dir: PathBuf,
+        #[arg(long)]
+        name: Option<String>,
+        #[arg(long)]
+        registry: Option<String>,
+    },
+    /// Add a dependency from XRAN and update xr.lock + .xr/library/
+    Add {
+        package: String,
+        #[arg(long, default_value = ".")]
+        project: PathBuf,
+        #[arg(long)]
+        registry: Option<String>,
+    },
+    /// Remove a dependency from xr.toml
+    Remove {
+        package: String,
+        #[arg(long, default_value = ".")]
+        project: PathBuf,
+    },
+    /// Resolve xr.toml against XRAN into canonical xr.lock
+    Lock {
+        #[arg(long, default_value = ".")]
+        project: PathBuf,
+        #[arg(long)]
+        registry: Option<String>,
+    },
+    /// Sync .xr/library/ (and optionally compile .xr/r-lib) from xr.toml / xr.lock
+    Sync {
+        #[arg(long, default_value = ".")]
+        project: PathBuf,
+        #[arg(long)]
+        registry: Option<String>,
+        #[arg(long)]
+        compile_r_lib: bool,
+    },
+    /// Package and publish a dual CRAN+xr package to XRAN
+    Publish {
+        #[arg(default_value = ".")]
+        pkg_dir: PathBuf,
+        #[arg(long, default_value = pkg_cmd::DEFAULT_XRAN_URL)]
+        registry: String,
+        #[arg(long, default_value = "XRAN_PUBLISH_TOKEN")]
+        token_env: String,
+    },
+    /// Search packages on an XRAN registry
+    Search {
+        query: Option<String>,
+        #[arg(long, default_value = pkg_cmd::DEFAULT_XRAN_URL)]
+        registry: String,
+    },
+    /// Port an R package into an .xr package with .d.xr type stubs
+    Port {
+        src_dir: PathBuf,
+        #[arg(long)]
+        out: PathBuf,
+        #[arg(long)]
+        name: Option<String>,
+    },
+    /// Typecheck, transpile, and execute an .xr script out-of-process with Rscript
+    Run {
+        script: PathBuf,
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        args: Vec<String>,
+    },
 }
 
 fn main() -> ExitCode {
@@ -167,8 +236,7 @@ fn run() -> anyhow::Result<ExitCode> {
 
             let source = fs::read_to_string(&file)
                 .with_context(|| format!("failed to read {}", file.display()))?;
-            let path_str = file.to_string_lossy();
-            let (diags, phase_timings) = check_source_with_timings(&path_str, &source, 1);
+            let (diags, phase_timings) = check_source_in_project(&file, &source, 1);
             if timings {
                 eprintln!(
                     "timings_us parse={} hir={} typecheck={} total={}",
@@ -307,6 +375,31 @@ fn run() -> anyhow::Result<ExitCode> {
             );
             Ok(ExitCode::SUCCESS)
         }
+        Commands::Init {
+            dir,
+            name,
+            registry,
+        } => pkg_cmd::cmd_init(&dir, name.as_deref(), registry.as_deref()),
+        Commands::Add {
+            package,
+            project,
+            registry,
+        } => pkg_cmd::cmd_add(&project, &package, registry.as_deref()),
+        Commands::Remove { package, project } => pkg_cmd::cmd_remove(&project, &package),
+        Commands::Lock { project, registry } => pkg_cmd::cmd_lock(&project, registry.as_deref()),
+        Commands::Sync {
+            project,
+            registry,
+            compile_r_lib,
+        } => pkg_cmd::cmd_sync(&project, registry.as_deref(), compile_r_lib),
+        Commands::Publish {
+            pkg_dir,
+            registry,
+            token_env,
+        } => pkg_cmd::cmd_publish(&pkg_dir, &registry, &token_env),
+        Commands::Search { query, registry } => pkg_cmd::cmd_search(query.as_deref(), &registry),
+        Commands::Port { src_dir, out, name } => pkg_cmd::cmd_port(&src_dir, &out, name.as_deref()),
+        Commands::Run { script, args } => pkg_cmd::cmd_run(&script, &args),
     }
 }
 

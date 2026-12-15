@@ -153,11 +153,15 @@ pub(crate) fn bind_type_vars_from_arg(
 
 pub(crate) fn handle_library_call(checker: &mut Checker<'_>, args: &[HirCallArg]) -> XrType {
     checker.has_dynamic_search_path = true;
-    if let Some(pkg) = extract_library_pkg_name(checker.source, checker.prog, args)
-        && let Some(stubs) = crate::cran_stubs::lookup_package_stubs(&pkg)
-    {
-        for (sym, ty) in stubs {
-            checker.env.insert(sym.clone(), ty.clone());
+    if let Some(pkg) = extract_library_pkg_name(checker.source, checker.prog, args) {
+        if let Some(stubs) = checker.extra_stubs.get(&pkg).cloned() {
+            for (sym, ty) in stubs {
+                checker.env.insert(sym, ty);
+            }
+        } else if let Some(stubs) = crate::cran_stubs::lookup_package_stubs(&pkg) {
+            for (sym, ty) in stubs {
+                checker.env.insert(sym.clone(), ty.clone());
+            }
         }
     }
     XrType::Dynamic

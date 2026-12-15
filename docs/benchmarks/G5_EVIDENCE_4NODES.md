@@ -6,10 +6,10 @@
 
 | KU Node | Multi-File `xr check` + `0444` CAS `.xr/library/` | Gate G5 (`worktree` + `xr-worker` + `HumanInTheLoop` + STT + `R CMD check --as-cran`) | `cli_smoke` (M5 HTTP + UI) | `R CMD check --as-cran` Errors / Warnings |
 |---|---|---|---|---:|
-| `ku-node-1` | `PASS` (`0.08 s`) | `PASS` (`9.65 s`) | `PASS` (`0.83 s`) | `0` / `0` |
-| `ku-node-2` | `PASS` (`0.07 s`) | `PASS` (`12.15 s`) | `PASS` (`3.01 s`) | `0` / `0` |
-| `ku-node-3` | `PASS` (`0.13 s`, `-j 4`) | `PASS` (`8.78 s`, `-j 4`) | `PASS` (`6.79 s`, `-j 4`) | `0` / `0` |
-| `ku-node-4` | `PASS` (`0.09 s`) | `PASS` (`10.25 s`) | `PASS` (`7.35 s`) | `0` / `0` |
+| `reumanlab` | `PASS` (`0.08 s`) | `PASS` (`9.65 s`) | `PASS` (`0.83 s`) | `0` / `0` |
+| `reumanlab-alpha` | `PASS` (`0.07 s`) | `PASS` (`12.15 s`) | `PASS` (`3.01 s`) | `0` / `0` |
+| `reumanlab-gamma` | `PASS` (`0.13 s`, `-j 4`) | `PASS` (`8.78 s`, `-j 4`) | `PASS` (`6.79 s`, `-j 4`) | `0` / `0` |
+| `reumanlab-delta` | `PASS` (`0.09 s`) | `PASS` (`10.25 s`) | `PASS` (`7.35 s`) | `0` / `0` |
 
 ## Gate G5 Verified Properties
 - **Multi-File Static Package Check (`xr check <pkg_dir>`):** Validates `DESCRIPTION` (`XR0501`), `NAMESPACE` `export`/`S3method` vs `R/*.{xr,R}` (`XR0502`), `import`/`importFrom`/`pkg::fn` vs `DESCRIPTION` (`XR0503`), duplicate top-level symbols / `xr.lock` (`XR0504`), cross-file `xr-types` resolution (`PackageSeedEnv`), and `.xr/library/<pkg>/NAMESPACE` exports (`XR0301`).

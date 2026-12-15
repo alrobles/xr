@@ -8,7 +8,7 @@
 ## 1. Principios de Ingeniería (Spec-First)
 
 1. **Especificar antes de generar código:** Ningún crate se implementa sin su especificación de tipos/datos y pruebas falsables aprobadas en [PRODUCT_DEFINITION.md](PRODUCT_DEFINITION.md).
-2. **Commit 0 Secuencial antes de paralelizar:** No se abren ramas paralelas en la flota hasta que `ku-node-1` cierre el Commit 0 (`Cargo.toml` raíz, `Cargo.lock`, vendoring de `air_r_syntax`/`air_r_parser`, JSON Schema `xr.diagnostic.v1` y `cargo metadata --locked` verde).
+2. **Commit 0 Secuencial antes de paralelizar:** No se abren ramas paralelas en la flota hasta que `reumanlab` cierre el Commit 0 (`Cargo.toml` raíz, `Cargo.lock`, vendoring de `air_r_syntax`/`air_r_parser`, JSON Schema `xr.diagnostic.v1` y `cargo metadata --locked` verde).
 3. **Revisión cruzada clean-room estricta (`Autor != Verificador`):** Todo PR/rama requiere un verificador independiente y disjunto del autor (ver matriz recíproca en [FLEET_WORK_DIVISION.md](FLEET_WORK_DIVISION.md)).
 4. **Higiene cero-rutas y cero-secretos:** Prohibido versionar rutas literales de máquina/clúster o credenciales.
 

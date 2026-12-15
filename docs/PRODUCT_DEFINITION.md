@@ -18,7 +18,7 @@
 - **NO** se distribuye, enlaza ni hace `dlopen` de `libR.so` dentro del binario `xr` (`ADR-003`).
 - **NO** se prometen optimizaciones *zero-copy* Arrow en `v0.1` (diferidas a `v0.2` con guardia explícita `null_count == 0 && min != i32::MIN` y matriz por `SEXPTYPE`).
 - **NO** se activa `warnPartialMatchDollar = TRUE` por defecto en código legacy ni se podan `.Environment` de fórmulas por defecto.
-- **NO** se depende de cosecha dinámica masiva en `kuhpc` ni de `ku-node-2` para entregar el núcleo `v0.1`.
+- **NO** se depende de cosecha dinámica masiva en `kuhpc` ni de `reumanlab-alpha` para entregar el núcleo `v0.1`.
 
 ---
 
@@ -107,7 +107,7 @@ El dominio de tipos separa cuatro ejes independientes: **presencia de valor** (`
 
 ## 7. Alcance Congelado del MVP (`v0.1`, 6 Semanas + Gate `Go/No-Go`)
 
-- **Commit 0 / Sprint 1A (Secuencial en `ku-node-1`):** `Cargo.toml` raíz, vendoring unificado de `air_r_syntax`/`air_r_parser` (`RSyntaxKind` + `XR_*`), prueba de intercambio real de `SyntaxNode`, `docs/schemas/xr.diagnostic.v1.json`, `cargo deny check bans` verde y `rustup` aprovisionado en `gamma` y `delta`.
+- **Commit 0 / Sprint 1A (Secuencial en `reumanlab`):** `Cargo.toml` raíz, vendoring unificado de `air_r_syntax`/`air_r_parser` (`RSyntaxKind` + `XR_*`), prueba de intercambio real de `SyntaxNode`, `docs/schemas/xr.diagnostic.v1.json`, `cargo deny check bans` verde y `rustup` aprovisionado en `gamma` y `delta`.
 - **Sprint 1 (Sem 1–2):** `xr-syntax` + `xr fmt` + `xr build --cran` (proptest 1:1 en R 4.3.3) y `xr-diagnostic` (`agent-json` UTF-8/UTF-16 + `xr explain` con `insta`).
 - **Sprint 2 (Sem 3–4):** `xr-hir` (`bumpalo`) + `xr-types` (ejes `T?`/`T!na`/`missing`, `DataFrame<{..., ..R}>` trivalente, `|>`, `df$col`, manifiesto base completo, ~25 stubs Tier-0) + **Gate `Go/No-Go` de corte vertical y benchmark `hyperfine`**.
 - **Sprint 3 (Sem 5–6):** `xr-mcp`, `xr-pkg` (`xr.lock` + CAS `0444`), `xr-worker` `v0.1` (`Rscript --vanilla` limpio) y oráculo estático de parseo/erasure en `kuhpc` sobre muestra pre-espejada.

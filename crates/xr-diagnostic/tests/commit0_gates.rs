@@ -180,7 +180,7 @@ fn uncertain_search_path_forbids_machine_applicable_fix() {
 #[test]
 fn differential_oracle_smoke_when_rscript_available() {
     let Some(rscript) = xr_oracle_harness::find_system_rscript() else {
-        // Pure-Rust nodes without R (e.g. ku-node-2) skip external Rscript invocation cleanly.
+        // Pure-Rust nodes without R (e.g. reumanlab-alpha) skip external Rscript invocation cleanly.
         return;
     };
 

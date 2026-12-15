@@ -1,6 +1,6 @@
 # Sprint 2 Gate Go/No-Go Benchmark (`xr-devel`)
 
-- **Host:** `ku-node-1` (`x86_64` Linux, release build `cargo build --release --locked -p xr-cli`)
+- **Host:** `reumanlab` (`x86_64` Linux, release build `cargo build --release --locked -p xr-cli`)
 - **Tool:** `hyperfine 2.0.0` (`--warmup 5 --runs 40`)
 - **Gate Criterion:** `xr check` on Medium (`250 LOC`, 30-column `DataFrame<{...}>`, `|>` pipes, `df$col` lookups) must stay below `15.0 ms` (`p95`).
 

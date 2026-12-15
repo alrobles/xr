@@ -13,6 +13,7 @@ pub struct PackageSeedEnv {
     pub imported_packages: Vec<String>,
     pub imported_symbols: Vec<(String, String)>,
     pub extra_package_exports: Vec<(String, Vec<String>)>,
+    pub extra_package_stubs: Vec<(String, Vec<(String, XrType)>)>,
 }
 
 #[derive(Debug, Clone)]
@@ -34,9 +35,16 @@ pub fn check_program_with_package_env(
     let mut checker = Checker::new(file, source, document_version, prog);
     checker.aliases = base.aliases.clone();
     checker.env = base.bindings.clone();
+    for (pkg, stubs) in &seed.extra_package_stubs {
+        checker.extra_stubs.insert(pkg.clone(), stubs.clone());
+    }
 
     for pkg in &seed.imported_packages {
-        if let Some(stubs) = crate::cran_stubs::lookup_package_stubs(pkg) {
+        if let Some(stubs) = checker.extra_stubs.get(pkg).cloned() {
+            for (sym, ty) in stubs {
+                checker.env.insert(sym, ty);
+            }
+        } else if let Some(stubs) = crate::cran_stubs::lookup_package_stubs(pkg) {
             for (sym, ty) in stubs {
                 checker.env.insert(sym.clone(), ty.clone());
             }
@@ -49,7 +57,14 @@ pub fn check_program_with_package_env(
     }
 
     for (pkg, sym) in &seed.imported_symbols {
-        if let Some(ty) = crate::cran_stubs::lookup_package_symbol(pkg, sym) {
+        if let Some((_, ty)) = checker
+            .extra_stubs
+            .get(pkg)
+            .and_then(|s| s.iter().find(|(n, _)| n == sym))
+            .cloned()
+        {
+            checker.env.insert(sym.clone(), ty);
+        } else if let Some(ty) = crate::cran_stubs::lookup_package_symbol(pkg, sym) {
             checker.env.insert(sym.clone(), ty);
         } else if seed
             .extra_package_exports

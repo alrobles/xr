@@ -104,7 +104,7 @@ fn copy_pkg_dir(src: &Path, dst: &Path, report: &mut CranBuildReport) -> anyhow:
             continue;
         }
 
-        if path.extension().and_then(|s| s.to_str()) == Some("xr") {
+        if path.extension().and_then(|s| s.to_str()) == Some("xr") && !name_str.ends_with(".d.xr") {
             let source = fs::read_to_string(&path)?;
             let r_code = transpile_xr_to_r(&source).map_err(|errs| {
                 anyhow::anyhow!(
