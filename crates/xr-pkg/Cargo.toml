@@ -18,9 +18,11 @@ sha2 = { workspace = true }
 tar = { workspace = true }
 tempfile = { workspace = true }
 toml = { workspace = true }
+ureq = { workspace = true }
 xr-hir = { workspace = true }
 xr-syntax = { workspace = true }
 xr-transpile = { workspace = true }
+xr-worker = { workspace = true }
 
 [dev-dependencies]
 tempfile = { workspace = true }

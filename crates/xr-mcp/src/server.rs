@@ -1,6 +1,7 @@
 //! Stdio JSON-RPC 2.0 Model Context Protocol (MCP) server for `xr` (`xr mcp`).
 
 use std::io::{self, BufRead, Write};
+use std::panic::{self, AssertUnwindSafe};
 use std::path::Path;
 
 use serde_json::{Value, json};
@@ -8,7 +9,7 @@ use xr_diagnostic::{Certainty, FixApplicability, explain_code, validate_and_appl
 use xr_pkg::XrLockfile;
 use xr_transpile::{build_cran_target, format_xr_source};
 
-use crate::check_source_with_timings;
+use crate::check_source_in_project;
 
 /// Runs the line-delimited JSON-RPC 2.0 MCP server over `stdin`/`stdout`.
 pub fn run_stdio_mcp_server() -> anyhow::Result<()> {
@@ -50,16 +51,22 @@ pub fn handle_mcp_jsonrpc(raw: &str) -> Option<Value> {
     }
 
     let req_id = id.unwrap_or(Value::Null);
-    match dispatch_method(method, &params) {
-        Ok(result) => Some(json!({
+    let outcome = panic::catch_unwind(AssertUnwindSafe(|| dispatch_method(method, &params)));
+    match outcome {
+        Ok(Ok(result)) => Some(json!({
             "jsonrpc": "2.0",
             "id": req_id,
             "result": result
         })),
-        Err((code, message)) => Some(json!({
+        Ok(Err((code, message))) => Some(json!({
             "jsonrpc": "2.0",
             "id": req_id,
             "error": { "code": code, "message": message }
+        })),
+        Err(_) => Some(json!({
+            "jsonrpc": "2.0",
+            "id": req_id,
+            "error": { "code": -32603, "message": "internal compiler panic caught by xr-mcp guard" }
         })),
     }
 }
@@ -188,7 +195,7 @@ fn call_tool(name: &str, args: &Value) -> Result<Value, (i64, String)> {
                 .get("source")
                 .and_then(Value::as_str)
                 .ok_or((-32602, "missing 'source'".to_string()))?;
-            let (diags, timings) = check_source_with_timings(file, source, 1);
+            let (diags, timings) = check_source_in_project(Path::new(file), source, 1);
             let text = serde_json::to_string_pretty(&json!({
                 "diagnostics": diags,
                 "timings": timings,
@@ -234,7 +241,7 @@ fn call_tool(name: &str, args: &Value) -> Result<Value, (i64, String)> {
                 .get("source")
                 .and_then(Value::as_str)
                 .ok_or((-32602, "missing 'source'".to_string()))?;
-            let (diags, _) = check_source_with_timings(file, source, 1);
+            let (diags, _) = check_source_in_project(Path::new(file), source, 1);
             let mut applied = 0usize;
             let mut current = source.to_string();
             for d in &diags {
@@ -335,4 +342,56 @@ fn mcp_text_result(text: String, is_error: bool) -> Value {
         "content": [{ "type": "text", "text": text }],
         "isError": is_error,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    #[test]
+    fn malformed_jsonrpc_returns_parse_error_without_panic() {
+        let resp = handle_mcp_jsonrpc("{not valid json").unwrap();
+        assert_eq!(resp["error"]["code"], -32700);
+    }
+
+    #[test]
+    fn xr_check_resolves_project_library_stubs() {
+        let tmp = tempfile::tempdir().unwrap();
+        let proj = tmp.path().join("demo");
+        let stub_dir = proj
+            .join(".xr")
+            .join("library")
+            .join("fakepkg")
+            .join("inst")
+            .join("stubs");
+        fs::create_dir_all(&stub_dir).unwrap();
+        fs::create_dir_all(proj.join("R")).unwrap();
+        fs::write(proj.join("xr.toml"), "[package]\nname = \"demo\"\n").unwrap();
+        fs::write(
+            stub_dir.join("fakepkg.d.xr"),
+            "double_val <- function(x <: Numeric) <: Numeric { x * 2 }\n",
+        )
+        .unwrap();
+        let script_path = proj.join("R").join("main.xr");
+        fs::write(&script_path, "y <- fakepkg::double_val(3)\n").unwrap();
+
+        let req = json!({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": {
+                "name": "xr_check",
+                "arguments": {
+                    "file": script_path.to_string_lossy(),
+                    "source": "y <- fakepkg::double_val(3)\n"
+                }
+            }
+        });
+        let resp = handle_mcp_jsonrpc(&req.to_string()).unwrap();
+        assert!(resp.get("error").is_none());
+        let text = resp["result"]["content"][0]["text"].as_str().unwrap();
+        let parsed: Value = serde_json::from_str(text).unwrap();
+        assert!(parsed["diagnostics"].as_array().unwrap().is_empty());
+    }
 }

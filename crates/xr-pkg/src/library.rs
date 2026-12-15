@@ -113,7 +113,14 @@ pub fn materialize_offline_library(
             }
             match fs::hard_link(&src, &target) {
                 Ok(()) => {}
-                Err(e) if e.kind() == io::ErrorKind::CrossesDevices => {
+                Err(e)
+                    if matches!(
+                        e.kind(),
+                        io::ErrorKind::CrossesDevices
+                            | io::ErrorKind::Unsupported
+                            | io::ErrorKind::PermissionDenied
+                    ) || matches!(e.raw_os_error(), Some(1 | 17 | 50 | 1142)) =>
+                {
                     fs::copy(&src, &target)?;
                 }
                 Err(e) => {

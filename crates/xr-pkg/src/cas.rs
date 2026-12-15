@@ -497,7 +497,11 @@ fn ensure_readonly(path: &Path) -> Result<()> {
 }
 
 #[cfg(not(unix))]
-fn ensure_readonly(_path: &Path) -> Result<()> {
+fn ensure_readonly(path: &Path) -> Result<()> {
+    let meta = fs::metadata(path)?;
+    if meta.is_file() && !meta.permissions().readonly() {
+        bail!("`{}` is writable on non-unix host", path.display());
+    }
     Ok(())
 }
 
@@ -521,7 +525,26 @@ fn chmod_tree(root: &Path, file_mode: u32, dir_mode: u32) -> Result<()> {
 }
 
 #[cfg(not(unix))]
-fn chmod_tree(_root: &Path, _file_mode: u32, _dir_mode: u32) -> Result<()> {
+fn chmod_tree(root: &Path, file_mode: u32, _dir_mode: u32) -> Result<()> {
+    // Only toggle readonly on regular files; Windows NTFS directories with readonly
+    // attribute block cleanup and have legacy shell semantics.
+    let readonly = (file_mode & 0o222) == 0;
+    let mut stack = vec![root.to_path_buf()];
+    while let Some(path) = stack.pop() {
+        let meta = fs::symlink_metadata(&path)?;
+        let file_type = meta.file_type();
+        if file_type.is_dir() {
+            for entry in fs::read_dir(&path)? {
+                stack.push(entry?.path());
+            }
+        } else if file_type.is_file() {
+            let mut perms = meta.permissions();
+            if perms.readonly() != readonly {
+                perms.set_readonly(readonly);
+                fs::set_permissions(&path, perms)?;
+            }
+        }
+    }
     Ok(())
 }
 

@@ -17,6 +17,7 @@ sha2 = { workspace = true }
 xr-hir = { workspace = true }
 xr-syntax = { workspace = true }
 xr-types = { workspace = true }
+xr-worker = { workspace = true }
 
 [lints]
 workspace = true

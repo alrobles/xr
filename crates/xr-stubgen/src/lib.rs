@@ -211,17 +211,10 @@ fn curated_overlay(pkg: &str, sym: &str) -> Option<&'static str> {
     }
 }
 
-/// Locates `Rscript` on `PATH` without assuming any fixed host path.
+/// Locates `Rscript` across `XR_RSCRIPT`, `PATH`, Windows CRAN/Registry roots, and macOS/POSIX paths.
 #[must_use]
 pub fn find_system_rscript() -> Option<PathBuf> {
-    let path_var = env::var_os("PATH")?;
-    for dir in env::split_paths(&path_var) {
-        let candidate = dir.join("Rscript");
-        if candidate.is_file() {
-            return Some(candidate);
-        }
-    }
-    None
+    xr_worker::find_rscript_bin()
 }
 
 /// Harvests `.d.xr` stubs for `packages` using out-of-process `Rscript --vanilla`.
@@ -235,7 +228,14 @@ pub fn harvest_packages(
     let mut records = Vec::new();
 
     for pkg in packages {
-        let out = Command::new(rscript)
+        let mut cmd = Command::new(rscript);
+        cmd.env_clear();
+        for key in xr_worker::allowed_worker_env_keys() {
+            if let Some(val) = env::var_os(key) {
+                cmd.env(key, val);
+            }
+        }
+        let out = cmd
             .arg("--vanilla")
             .arg("-e")
             .arg(STUBGEN_INSPECT_R)

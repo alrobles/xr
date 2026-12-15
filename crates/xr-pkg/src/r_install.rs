@@ -65,14 +65,17 @@ pub fn compile_materialized_r_library(
         let stage_pkg = stage.path().join(&pkg.name);
         copy_dir_writable(&pkg_dir, &stage_pkg)?;
 
-        let out = Command::new("R")
-            .args([
-                "CMD",
-                "INSTALL",
-                "--no-multiarch",
-                "--no-docs",
-                "-l",
-            ])
+        let r_bin = xr_worker::find_r_bin()
+            .context("R binary not found; install R or set XR_R_BIN")?;
+        let mut cmd = Command::new(r_bin);
+        cmd.env_clear();
+        for key in xr_worker::allowed_worker_env_keys() {
+            if let Some(val) = std::env::var_os(key) {
+                cmd.env(key, val);
+            }
+        }
+        let out = cmd
+            .args(["CMD", "INSTALL", "--no-multiarch", "--no-docs", "-l"])
             .arg(&r_lib_dir)
             .arg(&stage_pkg)
             .output()

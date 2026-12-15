@@ -274,17 +274,23 @@ pub fn cmd_run(script: &Path, args: &[String]) -> anyhow::Result<ExitCode> {
 
     let lib_preamble = find_r_lib_dir(script)
         .map(|p| {
-            let escaped = p.to_string_lossy().replace('\\', "/").replace('"', "\\\"");
-            format!(".libPaths(c(\"{escaped}\", .libPaths()))\n")
+            let clean = xr_worker::strip_windows_verbatim_prefix(&p).replace('"', "\\\"");
+            format!(".libPaths(c(\"{clean}\", .libPaths()))\n")
         })
         .unwrap_or_default();
 
-    let tmp = tempfile::NamedTempFile::new()?;
-    fs::write(tmp.path(), format!("{lib_preamble}{r_body}"))?;
+    let tmp_path = tempfile::Builder::new()
+        .prefix("xr_run_")
+        .suffix(".R")
+        .tempfile()?
+        .into_temp_path();
+    fs::write(&tmp_path, format!("{lib_preamble}{r_body}"))?;
 
-    let status = Command::new("Rscript")
+    let rscript_bin = xr_worker::find_rscript_bin()
+        .unwrap_or_else(|| PathBuf::from(if cfg!(windows) { "Rscript.exe" } else { "Rscript" }));
+    let status = Command::new(rscript_bin)
         .arg("--vanilla")
-        .arg(tmp.path())
+        .arg(&tmp_path)
         .args(args)
         .status()
         .context("failed to execute Rscript --vanilla")?;

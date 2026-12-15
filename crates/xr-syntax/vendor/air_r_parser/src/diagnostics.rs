@@ -195,7 +195,8 @@ pub(crate) fn unexpected_binary_equals_assign(range: TextRange) -> ParseDiagnost
 pub(crate) fn expected_token(p: &RParser, kind: RSyntaxKind) -> ParseDiagnostic {
     let expected = kind
         .to_string()
-        .expect("Expected token to be a punctuation or keyword.");
+        .map(str::to_string)
+        .unwrap_or_else(|| format!("{kind:?}"));
 
     if p.cur() == T![EOF] {
         ParseDiagnostic::new(

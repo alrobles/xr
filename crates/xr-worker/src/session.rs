@@ -19,6 +19,7 @@ use xr_transpile::transpile_xr_to_r;
 use crate::data::{
     DataFramePage, WorkerProvenance, parse_provenance_response, parse_slice_response,
 };
+use crate::r_locator::{allowed_worker_env_keys, find_rscript_bin};
 
 const WORKER_BOOTSTRAP_R: &str = r##"
 local({
@@ -310,7 +311,23 @@ impl WorkerControlHandle {
                 .with_context(|| format!("failed to send SIG{sig} to pid {pid}"))?;
             Ok(status.success())
         }
-        #[cfg(not(unix))]
+        #[cfg(windows)]
+        {
+            let _ = sig;
+            let mut cmd = Command::new("taskkill");
+            cmd.env_clear();
+            for key in ["SystemRoot", "SYSTEMROOT", "WINDIR", "PATH"] {
+                if let Some(val) = env::var_os(key) {
+                    cmd.env(key, val);
+                }
+            }
+            let status = cmd
+                .args(["/PID", &pid.to_string(), "/T", "/F"])
+                .status()
+                .with_context(|| format!("failed to run taskkill for pid {pid}"))?;
+            Ok(status.success())
+        }
+        #[cfg(all(not(unix), not(windows)))]
         {
             let _ = sig;
             Ok(false)
@@ -584,7 +601,7 @@ fn spawn_child(rscript_bin: &Path) -> anyhow::Result<SpawnedWorker> {
 
     let mut cmd = Command::new(rscript_bin);
     cmd.env_clear();
-    for key in ["PATH", "HOME", "TMPDIR", "LANG", "LC_ALL"] {
+    for key in allowed_worker_env_keys() {
         if let Some(val) = env::var_os(key) {
             cmd.env(key, val);
         }
@@ -622,16 +639,4 @@ fn spawn_child(rscript_bin: &Path) -> anyhow::Result<SpawnedWorker> {
         stderr_lines,
         stderr_thread,
     ))
-}
-
-#[must_use]
-pub fn find_rscript_bin() -> Option<PathBuf> {
-    let path_var = env::var_os("PATH")?;
-    for dir in env::split_paths(&path_var) {
-        let candidate = dir.join("Rscript");
-        if candidate.is_file() {
-            return Some(candidate);
-        }
-    }
-    None
 }

@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::time::Duration;
 
 use anyhow::{Context, bail};
 use flate2::Compression;
@@ -82,7 +82,8 @@ pub fn ensure_pkg_allowed(name: &str) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Resolve shared CAS directory (`XR_CAS_DIR`, or `~/.cache/xr/cas`, or `<project>/.xr/cas`).
+/// Resolve shared CAS directory (`XR_CAS_DIR`, Windows `%LOCALAPPDATA%\xr\cas`,
+/// `~/.cache/xr/cas`, or `<project>/.xr/cas`).
 #[must_use]
 pub fn default_cas_dir(project_root: &Path) -> PathBuf {
     if let Ok(custom) = std::env::var("XR_CAS_DIR")
@@ -90,10 +91,21 @@ pub fn default_cas_dir(project_root: &Path) -> PathBuf {
     {
         return PathBuf::from(custom);
     }
+    if cfg!(windows)
+        && let Ok(local) = std::env::var("LOCALAPPDATA")
+        && !local.trim().is_empty()
+    {
+        return PathBuf::from(local).join("xr").join("cas");
+    }
     if let Ok(home) = std::env::var("HOME")
         && !home.trim().is_empty()
     {
         return PathBuf::from(home).join(".cache").join("xr").join("cas");
+    }
+    if let Ok(profile) = std::env::var("USERPROFILE")
+        && !profile.trim().is_empty()
+    {
+        return PathBuf::from(profile).join(".cache").join("xr").join("cas");
     }
     project_root.join(".xr").join("cas")
 }
@@ -120,7 +132,7 @@ impl XranClient {
             return Ok(serde_json::from_str(&raw)?);
         }
         let url = format!("{}/api/v1/index.json", self.base_url);
-        let bytes = curl_get_bytes(&url)?;
+        let bytes = http_get_bytes(&url)?;
         Ok(serde_json::from_slice(&bytes)?)
     }
 
@@ -137,25 +149,25 @@ impl XranClient {
             .path()
             .join(format!("{}_{}.tar.gz", pkg.name, pkg.version));
 
-        if let Some(dir) = self.base_url.strip_prefix("file://") {
+        let bytes = if let Some(dir) = self.base_url.strip_prefix("file://") {
             let src = Path::new(dir).join(&pkg.tarball_path);
-            fs::copy(&src, &tarball_file)?;
+            fs::read(&src).with_context(|| format!("failed to read mirror tarball {}", src.display()))?
         } else {
             let url = format!(
                 "{}/api/v1/packages/{}/{}/tarball",
                 self.base_url, pkg.name, pkg.version
             );
-            let bytes = curl_get_bytes(&url)?;
-            let actual_sha = hex::encode(Sha256::digest(&bytes));
-            anyhow::ensure!(
-                actual_sha == pkg.tarball_sha256,
-                "SHA-256 mismatch downloading {} {}: expected {}, got {actual_sha}",
-                pkg.name,
-                pkg.version,
-                pkg.tarball_sha256
-            );
-            fs::write(&tarball_file, &bytes)?;
-        }
+            http_get_bytes(&url)?
+        };
+        let actual_sha = hex::encode(Sha256::digest(&bytes));
+        anyhow::ensure!(
+            actual_sha == pkg.tarball_sha256,
+            "SHA-256 mismatch downloading {} {}: expected {}, got {actual_sha}",
+            pkg.name,
+            pkg.version,
+            pkg.tarball_sha256
+        );
+        fs::write(&tarball_file, &bytes)?;
 
         let _ = cas.ingest_tarball_file(&pkg.name, &pkg.version, &tarball_file, "noarch")?;
         Ok(())
@@ -175,41 +187,24 @@ impl XranClient {
             .filter(|s| !s.is_empty())
             .with_context(|| format!("missing publish token in env var `{token_env}`"))?;
 
-        let tmp = tempfile::NamedTempFile::new()?;
-        fs::write(tmp.path(), tarball_bytes)?;
-
         let url = format!("{}/api/v1/publish", self.base_url);
-        let cfg = format!("header = \"Authorization: Bearer {token}\"\n");
-        let mut child = Command::new("curl")
-            .env_clear()
-            .env("PATH", "/usr/bin:/bin:/usr/local/bin")
-            .args([
-                "-fsS",
-                "--proto",
-                "=http,https",
-                "-X",
-                "POST",
-                "--config",
-                "-",
-                "--data-binary",
-            ])
-            .arg(format!("@{}", tmp.path().display()))
-            .arg(&url)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .context("failed to spawn curl for publish")?;
-
-        if let Some(mut stdin) = child.stdin.take() {
-            stdin.write_all(cfg.as_bytes())?;
-        }
-        let out = child.wait_with_output()?;
-        if !out.status.success() {
-            let err = String::from_utf8_lossy(&out.stderr);
-            bail!("publish failed: {}", err.trim());
-        }
-        Ok(serde_json::from_slice(&out.stdout)?)
+        let resp = match http_agent()
+            .post(&url)
+            .set("Authorization", &format!("Bearer {token}"))
+            .set("Content-Type", "application/gzip")
+            .send_bytes(tarball_bytes)
+        {
+            Ok(r) => r,
+            Err(ureq::Error::Status(code, r)) => {
+                let err_body = r.into_string().unwrap_or_default();
+                bail!("publish failed (HTTP {code}): {}", err_body.trim());
+            }
+            Err(ureq::Error::Transport(t)) => {
+                bail!("publish transport failed: {t}");
+            }
+        };
+        let body = read_bounded_response(resp)?;
+        Ok(serde_json::from_slice(&body)?)
     }
 }
 
@@ -411,16 +406,81 @@ fn append_dir_sorted<W: Write>(
     Ok(())
 }
 
-fn curl_get_bytes(url: &str) -> anyhow::Result<Vec<u8>> {
-    let out = Command::new("curl")
-        .env_clear()
-        .env("PATH", "/usr/bin:/bin:/usr/local/bin")
-        .args(["-fsS", "--proto", "=http,https", url])
-        .output()
-        .with_context(|| format!("failed to run curl for {url}"))?;
-    if !out.status.success() {
-        let err = String::from_utf8_lossy(&out.stderr);
-        bail!("HTTP GET {url} failed: {}", err.trim());
+const MAX_HTTP_PAYLOAD_BYTES: u64 = 64 * 1024 * 1024;
+
+fn http_agent() -> ureq::Agent {
+    ureq::AgentBuilder::new()
+        .timeout(Duration::from_secs(30))
+        .build()
+}
+
+fn read_bounded_response(resp: ureq::Response) -> anyhow::Result<Vec<u8>> {
+    let mut buf = Vec::new();
+    resp.into_reader()
+        .take(MAX_HTTP_PAYLOAD_BYTES + 1)
+        .read_to_end(&mut buf)?;
+    anyhow::ensure!(
+        (buf.len() as u64) <= MAX_HTTP_PAYLOAD_BYTES,
+        "HTTP response exceeded {MAX_HTTP_PAYLOAD_BYTES} bytes limit"
+    );
+    Ok(buf)
+}
+
+fn http_get_bytes(url: &str) -> anyhow::Result<Vec<u8>> {
+    anyhow::ensure!(
+        url.starts_with("http://") || url.starts_with("https://"),
+        "refusing non-HTTP(S) registry URL `{url}`"
+    );
+    let resp = match http_agent().get(url).call() {
+        Ok(r) => r,
+        Err(ureq::Error::Status(code, r)) => {
+            let err_body = r.into_string().unwrap_or_default();
+            bail!("HTTP GET {url} failed ({code}): {}", err_body.trim());
+        }
+        Err(ureq::Error::Transport(t)) => {
+            bail!("HTTP GET {url} transport error: {t}");
+        }
+    };
+    read_bounded_response(resp)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rejects_tampered_file_url_tarball_sha256() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mirror = tmp.path().join("mirror");
+        let cas_dir = tmp.path().join("cas");
+        fs::create_dir_all(&mirror).unwrap();
+        fs::write(mirror.join("pkg.tar.gz"), b"tampered-payload").unwrap();
+
+        let client = XranClient::new(&format!("file://{}", mirror.display())).unwrap();
+        let cas = CasStore::new(&cas_dir);
+        let pkg = RegistryPackageVersion {
+            name: "demo".to_string(),
+            cli_alias: String::new(),
+            version: "0.1.0".to_string(),
+            title: String::new(),
+            license: "MIT".to_string(),
+            needs_compilation: "no".to_string(),
+            depends: Vec::new(),
+            imports: Vec::new(),
+            suggests: Vec::new(),
+            linking_to: Vec::new(),
+            tarball_sha256: "0".repeat(64),
+            tree_sha256: "0".repeat(64),
+            d_xr_sha256: None,
+            tarball_path: "pkg.tar.gz".to_string(),
+            stub_path: None,
+            size_bytes: 16,
+        };
+
+        let err = client.download_into_cas(&cas, &pkg).unwrap_err();
+        assert!(
+            err.to_string().contains("SHA-256 mismatch"),
+            "expected SHA-256 mismatch, got: {err}"
+        );
     }
-    Ok(out.stdout)
 }

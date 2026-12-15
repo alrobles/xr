@@ -21,7 +21,7 @@ members = [
 version = "0.2.0"
 authors = ["alrobles Factory"]
 edition = "2024"
-rust-version = "1.100"
+rust-version = "1.85"
 license = "MIT"
 repository = "https://github.com/alrobles/xr"
 
@@ -63,6 +63,7 @@ tar = "0.4"
 tempfile = "3.9.0"
 toml = "0.8"
 unicode-ident = "1.0"
+ureq = "2.10"
 
 [workspace.lints.clippy]
 all = { level = "warn", priority = -1 }
