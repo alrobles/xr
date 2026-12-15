@@ -11,6 +11,7 @@ env:
 jobs:
   rust-3os:
     name: Rust (${{ matrix.os }})
+    if: ${{ !github.event.repository.private || vars.ENABLE_PRIVATE_HOSTED_CI == 'true' }}
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false

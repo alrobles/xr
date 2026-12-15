@@ -1,21 +1,13 @@
 //! Out-of-process differential oracle against external `Rscript` (ADR-003).
 
-use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-/// Locates `Rscript` on `PATH` without assuming any fixed host path.
+/// Locates `Rscript` across `XR_RSCRIPT`, `PATH`, Windows CRAN/Registry roots, and macOS/POSIX paths.
 #[must_use]
 pub fn find_system_rscript() -> Option<PathBuf> {
-    let path_var = env::var_os("PATH")?;
-    for dir in env::split_paths(&path_var) {
-        let candidate = dir.join("Rscript");
-        if candidate.is_file() {
-            return Some(candidate);
-        }
-    }
-    None
+    xr_worker::find_rscript_bin()
 }
 
 /// Parses `source` out-of-process with `Rscript --vanilla` and returns the top-level expression count.
@@ -24,7 +16,14 @@ pub fn parse_expression_count(rscript: &Path, source: &str) -> anyhow::Result<us
     let target = dir.path().join("oracle.R");
     fs::write(&target, source)?;
 
-    let out = Command::new(rscript)
+    let mut cmd = Command::new(rscript);
+    cmd.env_clear();
+    for key in xr_worker::allowed_worker_env_keys() {
+        if let Some(val) = std::env::var_os(key) {
+            cmd.env(key, val);
+        }
+    }
+    let out = cmd
         .arg("--vanilla")
         .arg("-e")
         .arg("args <- commandArgs(trailingOnly = TRUE); exprs <- parse(file = args[1], keep.source = TRUE); cat(length(exprs))")
@@ -82,6 +81,9 @@ if (installed_cnt < 10L) {
   avail <- unique(c(avail, "stats", "utils", "datasets", "graphics", "grDevices", "methods", "grid"))
   max_per <- 40L
 }
+if (used_fb == 0L && installed_cnt * max_per < 160L) {
+  max_per <- as.integer(ceiling(160 / max(installed_cnt, 1L)))
+}
 cat(sprintf("META\t%d\t%d\t%d\n", installed_cnt, length(pkgs), used_fb))
 hex_enc <- function(txt) {
   raw_bytes <- charToRaw(enc2utf8(paste(txt, collapse = "\n")))
@@ -112,7 +114,14 @@ for (pkg in avail) {
   }
 }
 "#;
-    let out = Command::new(rscript)
+    let mut cmd = Command::new(rscript);
+    cmd.env_clear();
+    for key in xr_worker::allowed_worker_env_keys() {
+        if let Some(val) = std::env::var_os(key) {
+            cmd.env(key, val);
+        }
+    }
+    let out = cmd
         .arg("--vanilla")
         .arg("-e")
         .arg(r_script)

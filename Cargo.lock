@@ -2099,6 +2099,7 @@ dependencies = [
  "xr-syntax",
  "xr-transpile",
  "xr-types",
+ "xr-worker",
 ]
 
 [[package]]
