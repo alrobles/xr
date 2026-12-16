@@ -157,6 +157,28 @@ fn send_request(addr: &str, req: &DaemonRequest) -> anyhow::Result<DaemonRespons
     Ok(resp)
 }
 
+#[cfg(windows)]
+fn clear_std_handle_inheritance() {
+    unsafe extern "system" {
+        fn GetStdHandle(n_std_handle: u32) -> *mut core::ffi::c_void;
+        fn SetHandleInformation(
+            h_object: *mut core::ffi::c_void,
+            dw_mask: u32,
+            dw_flags: u32,
+        ) -> i32;
+    }
+    const STD_HANDLES: [u32; 3] = [0xFFFF_FFF6, 0xFFFF_FFF5, 0xFFFF_FFF4];
+    const HANDLE_FLAG_INHERIT: u32 = 0x0000_0001;
+    for id in STD_HANDLES {
+        unsafe {
+            let h = GetStdHandle(id);
+            if !h.is_null() && h.addr() != usize::MAX {
+                let _ = SetHandleInformation(h, HANDLE_FLAG_INHERIT, 0);
+            }
+        }
+    }
+}
+
 fn ensure_daemon_running(state_path: &Path) -> anyhow::Result<DaemonStateFile> {
     if let Some(st) = read_state_file(state_path)
         && send_request(
@@ -177,15 +199,20 @@ fn ensure_daemon_running(state_path: &Path) -> anyhow::Result<DaemonStateFile> {
     }
 
     let exe = env::current_exe().context("failed to resolve current xr binary")?;
-    let _child = Command::new(exe)
-        .arg("daemon-serve")
+    let mut cmd = Command::new(exe);
+    cmd.arg("daemon-serve")
         .arg("--state-file")
         .arg(state_path)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .context("failed to spawn xr daemon-serve")?;
+        .stderr(Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        clear_std_handle_inheritance();
+        cmd.creation_flags(0x0000_0008 | 0x0000_0200);
+    }
+    let _child = cmd.spawn().context("failed to spawn xr daemon-serve")?;
 
     let deadline = Instant::now() + Duration::from_secs(8);
     while Instant::now() < deadline {
@@ -312,6 +339,8 @@ pub fn cmd_daemon_stop() -> anyhow::Result<ExitCode> {
 }
 
 pub fn cmd_daemon_serve(state_file: &Path) -> anyhow::Result<ExitCode> {
+    #[cfg(windows)]
+    clear_std_handle_inheritance();
     let mut session = RWorkerSession::spawn_from_path()?;
     let _ = session.eval_cell("daemon_init", "options(xr.base_libpaths = .libPaths())");
 
