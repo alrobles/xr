@@ -1,0 +1,5 @@
+Package: numquad
+Title: Fixture Package numquad
+Version: 0.1.13
+Description: Self-contained corpus28 fixture for numquad.
+License: MIT

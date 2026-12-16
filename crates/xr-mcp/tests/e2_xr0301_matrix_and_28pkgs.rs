@@ -45,6 +45,20 @@ fn gate_g_e2_xr0301_labeled_precision_recall_matrix() {
         } else {
             tn += 1;
         }
+        match i % 6 {
+            1 | 2 | 4 => assert!(
+                diags
+                    .iter()
+                    .any(|d| d.code == "XR0307" && d.severity == Severity::Warning),
+                "expected XR0307 warning for case {}: {diags:?}",
+                i % 6
+            ),
+            _ => assert!(
+                !diags.iter().any(|d| d.code == "XR0307"),
+                "unexpected XR0307 warning for case {}: {diags:?}",
+                i % 6
+            ),
+        }
     }
 
     // Also verify package-level TN: useDynLib(.registration=TRUE) + data/*.rda
@@ -127,40 +141,24 @@ fn gate_g_e2_28_ported_packages_zero_errors() {
         assert!(errs.is_empty(), "synth_{i} had errors: {errs:?}");
     }
 
-    // 2. Real 28-package workspace corpus when present on disk
-    let ws = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .and_then(|p| p.parent())
-        .and_then(|p| p.parent())
-        .expect("workspace parent")
-        .to_path_buf();
-    let xran_src = ws.join("xran-devel").join("packages-src");
-    if !xran_src.is_dir() {
-        return;
-    }
-    let mut real_pkgs: Vec<PathBuf> = fs::read_dir(&xran_src)
+    // 2. Vendored 28-package corpus (fail-closed on every CI run)
+    let corpus_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("tests")
+        .join("fixtures")
+        .join("corpus28");
+    assert!(
+        corpus_dir.is_dir(),
+        "missing vendored corpus28 directory at {}",
+        corpus_dir.display()
+    );
+    let mut real_pkgs: Vec<PathBuf> = fs::read_dir(&corpus_dir)
         .unwrap()
         .filter_map(Result::ok)
         .map(|e| e.path())
         .filter(|p| p.join("DESCRIPTION").is_file())
         .collect();
     real_pkgs.sort();
-    for extra in [
-        "ucminfcpp-xr-devel",
-        "ucminfrust-xr-devel",
-        "rclay-devel",
-        "rclay-learning",
-        "rprithvi-devel",
-        "ucminfcpp",
-        "ucminfrust-devel",
-        "xsdm-devel",
-    ] {
-        let p = ws.join(extra);
-        if p.join("DESCRIPTION").is_file() {
-            real_pkgs.push(p);
-        }
-    }
-    assert_eq!(real_pkgs.len(), 28, "expected 28 real workspace packages");
+    assert_eq!(real_pkgs.len(), 28, "expected 28 vendored corpus packages");
 
     let mut total_errors = 0usize;
     let mut total_xr0301 = 0usize;

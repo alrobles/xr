@@ -73,7 +73,10 @@ options(
 options(device = function(...) {
   tf <- tempfile(pattern = "xr_plot_", fileext = ".svg")
   before_dev <- grDevices::dev.cur()
-  if (!identical(.Platform$OS.type, "windows")) {
+  if (requireNamespace("svglite", quietly = TRUE)) {
+    suppressWarnings(tryCatch(svglite::svglite(file = tf, width = 7, height = 4.6, bg = "#ffffff"), error = function(e) NULL))
+  }
+  if (grDevices::dev.cur() <= before_dev && !identical(.Platform$OS.type, "windows") && isTRUE(capabilities("cairo"))) {
     suppressWarnings(tryCatch(grDevices::svg(filename = tf, width = 7, height = 4.6, bg = "#ffffff"), error = function(e) NULL))
   }
   if (grDevices::dev.cur() > before_dev) {
@@ -83,7 +86,7 @@ options(device = function(...) {
     .xr_plot_state$opened <- TRUE
   } else {
     tf_pdf <- tempfile(pattern = "xr_plot_", fileext = ".pdf")
-    suppressWarnings(tryCatch(grDevices::pdf(file = tf_pdf, width = 7, height = 4.6, bg = "#ffffff"), error = function(e) NULL))
+    suppressWarnings(tryCatch(grDevices::pdf(file = tf_pdf, width = 7, height = 4.6, bg = "#ffffff", compress = FALSE, colormodel = "rgb", useKerning = FALSE, useDingbats = FALSE), error = function(e) NULL))
     if (grDevices::dev.cur() > before_dev) {
       tryCatch(grDevices::dev.control(displaylist = "enable"), error = function(e) NULL)
       .xr_plot_state$tf <- tf_pdf
@@ -106,6 +109,7 @@ while (TRUE) {
   if (identical(cmd, "EVAL")) {
     code <- .xr_hex_decode(payload_hex)
     err_msg <- NULL
+    err_loc <- ""
     out_lines <- character(0)
     svg_text <- ""
     .xr_plot_state$opened <- FALSE
@@ -113,18 +117,33 @@ while (TRUE) {
     .xr_plot_state$kind <- ""
     res <- tryCatch({
       out_lines <- capture.output({
-        exprs <- parse(text = code, keep.source = FALSE)
-        for (e in exprs) {
-          tgt <- .xr_eval_target_name(e)
-          if (!is.null(tgt)) {
-            .xr_safe_env$evaluated <- setdiff(.xr_safe_env$evaluated, tgt$name)
+        exprs <- parse(text = code, keep.source = TRUE)
+        withCallingHandlers({
+          for (e in exprs) {
+            tgt <- .xr_eval_target_name(e)
+            if (!is.null(tgt)) {
+              .xr_safe_env$evaluated <- setdiff(.xr_safe_env$evaluated, tgt$name)
+            }
+            val <- withVisible(eval(e, envir = .GlobalEnv))
+            if (isTRUE(val$visible)) print(val$value)
+            if (!is.null(tgt) && isTRUE(tgt$eager)) {
+              .xr_safe_env$evaluated <- unique(c(.xr_safe_env$evaluated, tgt$name))
+            }
           }
-          val <- withVisible(eval(e, envir = .GlobalEnv))
-          if (isTRUE(val$visible)) print(val$value)
-          if (!is.null(tgt) && isTRUE(tgt$eager)) {
-            .xr_safe_env$evaluated <- unique(c(.xr_safe_env$evaluated, tgt$name))
+        }, error = function(e) {
+          calls <- sys.calls()
+          for (ci in rev(seq_along(calls))) {
+            sr <- attr(calls[[ci]], "srcref")
+            if (!is.null(sr)) {
+              fn <- tryCatch(getSrcFilename(sr, full.names = FALSE), error = function(ex) "")
+              ln <- tryCatch(getSrcLocation(sr, "line"), error = function(ex) 1L)
+              cl <- tryCatch(getSrcLocation(sr, "column"), error = function(ex) 1L)
+              ct <- paste(deparse(calls[[ci]]), collapse = " ")
+              err_loc <<- sprintf(" [srcref %s:%d:%d call=%s]", if (length(fn) && nzchar(fn[1L])) fn[1L] else "<eval>", as.integer(ln[1L]), as.integer(cl[1L]), substr(ct, 1L, 120L))
+              break
+            }
           }
-        }
+        })
       })
       .xr_safe_env$evaluated <- intersect(.xr_safe_env$evaluated, ls(envir = .GlobalEnv, all.names = TRUE))
       TRUE
@@ -134,7 +153,8 @@ while (TRUE) {
       FALSE
     }, error = function(e) {
       .xr_safe_env$evaluated <- intersect(.xr_safe_env$evaluated, ls(envir = .GlobalEnv, all.names = TRUE))
-      err_msg <<- conditionMessage(e)
+      partial <- if (length(out_lines) > 0L) paste0(" | stdout: ", paste(out_lines, collapse = "\n")) else ""
+      err_msg <<- paste0(conditionMessage(e), err_loc, partial)
       FALSE
     })
     if (isTRUE(.xr_plot_state$opened)) {
@@ -142,10 +162,10 @@ while (TRUE) {
       tryCatch(dev.off(), error = function(e) NULL)
       if (isTRUE(has_plot) && nzchar(.xr_plot_state$tf) && file.exists(.xr_plot_state$tf)) {
         if (identical(.xr_plot_state$kind, "svg")) {
-          svg_text <- paste(readLines(.xr_plot_state$tf, warn = FALSE, encoding = "UTF-8"), collapse = "\n")
+          svg_text <- .xr_hex_encode(paste(readLines(.xr_plot_state$tf, warn = FALSE, encoding = "UTF-8"), collapse = "\n"))
         } else {
-          sz <- file.info(.xr_plot_state$tf)$size
-          svg_text <- sprintf('<svg xmlns="http://www.w3.org/2000/svg" width="504" height="331" viewBox="0 0 504 331" data-xr-device="pdf-fallback" data-pdf-bytes="%d"><rect width="100%%" height="100%%" fill="#ffffff"/></svg>', as.integer(sz))
+          raw_pdf <- readBin(.xr_plot_state$tf, "raw", n = file.info(.xr_plot_state$tf)$size)
+          svg_text <- paste(sprintf("%02x", as.integer(raw_pdf)), collapse = "")
         }
       }
       if (nzchar(.xr_plot_state$tf) && file.exists(.xr_plot_state$tf)) unlink(.xr_plot_state$tf)
@@ -154,7 +174,7 @@ while (TRUE) {
       .xr_plot_state$kind <- ""
     }
     if (isTRUE(res)) {
-      cat(sprintf("XR_OK\t%s\t%s\t%s\n", req_id, .xr_hex_encode(paste(out_lines, collapse = "\n")), .xr_hex_encode(svg_text)))
+      cat(sprintf("XR_OK\t%s\t%s\t%s\n", req_id, .xr_hex_encode(paste(out_lines, collapse = "\n")), svg_text))
     } else {
       cat(sprintf("XR_ERR\t%s\t%s\n", req_id, .xr_hex_encode(err_msg)))
     }
@@ -612,7 +632,11 @@ impl RWorkerSession {
         let decoded = String::from_utf8_lossy(&bytes).to_string();
         let extra = if parts.len() >= 4 && !parts[3].is_empty() {
             let extra_bytes = hex::decode(parts[3]).context("invalid hex in xr-worker plot")?;
-            String::from_utf8_lossy(&extra_bytes).to_string()
+            if extra_bytes.starts_with(b"%PDF-") {
+                crate::pdf_svg::pdf_uncompressed_to_svg(&extra_bytes)?
+            } else {
+                String::from_utf8_lossy(&extra_bytes).to_string()
+            }
         } else {
             String::new()
         };
@@ -742,8 +766,10 @@ mod tests {
             with_plot
                 .plots_svg
                 .first()
-                .is_some_and(|s| s.contains("<svg")),
-            "expected <svg output on plot()"
+                .is_some_and(|s| s.contains("<svg")
+                    && !s.contains("pdf-fallback")
+                    && (s.contains("<path") || s.contains("<polyline") || s.contains("<circle"))),
+            "expected vector <svg output on plot()"
         );
     }
 }

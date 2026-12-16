@@ -10,6 +10,66 @@ use xr_syntax::TextRange;
 
 use crate::types::{NaRefinement, RowPresence, RowSchema, XrType};
 
+/// 3-valued binding state for `XR0301` / `XR0307` control-flow initialization tracking.
+/// Absence from the state map represents `Undefined`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BindingState {
+    Defined,
+    MaybeUndefined,
+}
+
+pub type BindingEnvPair<'a> = (
+    &'a FxHashMap<String, XrType>,
+    &'a FxHashMap<String, BindingState>,
+);
+
+#[must_use]
+pub fn join_binding_states(
+    before_env: &FxHashMap<String, XrType>,
+    before_states: &FxHashMap<String, BindingState>,
+    then_env: &FxHashMap<String, XrType>,
+    then_states: &FxHashMap<String, BindingState>,
+    else_pair: Option<BindingEnvPair<'_>>,
+) -> FxHashMap<String, BindingState> {
+    let mut out = FxHashMap::default();
+    let state_in = |env: &FxHashMap<String, XrType>,
+                    states: &FxHashMap<String, BindingState>,
+                    k: &str|
+     -> Option<BindingState> {
+        env.contains_key(k)
+            .then(|| states.get(k).copied().unwrap_or(BindingState::Defined))
+    };
+
+    if let Some((else_env, else_states)) = else_pair {
+        let mut keys: Vec<&String> = then_env.keys().chain(else_env.keys()).collect();
+        keys.sort();
+        keys.dedup();
+        for k in keys {
+            if state_in(before_env, before_states, k) == Some(BindingState::Defined) {
+                out.insert(k.clone(), BindingState::Defined);
+                continue;
+            }
+            let s = match (
+                state_in(then_env, then_states, k),
+                state_in(else_env, else_states, k),
+            ) {
+                (Some(BindingState::Defined), Some(BindingState::Defined)) => BindingState::Defined,
+                _ => BindingState::MaybeUndefined,
+            };
+            out.insert(k.clone(), s);
+        }
+    } else {
+        for k in then_env.keys() {
+            if state_in(before_env, before_states, k) == Some(BindingState::Defined) {
+                out.insert(k.clone(), BindingState::Defined);
+            } else {
+                out.insert(k.clone(), BindingState::MaybeUndefined);
+            }
+        }
+    }
+    out
+}
+
 pub const KNOWN_BUILTIN_TYPES: &[&str] = &[
     "Numeric",
     "Double",

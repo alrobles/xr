@@ -1,0 +1,5 @@
+Package: kalmanx
+Title: Fixture Package kalmanx
+Version: 0.1.10
+Description: Self-contained corpus28 fixture for kalmanx.
+License: MIT

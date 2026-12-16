@@ -195,6 +195,14 @@ fn g_e5_2_daemon_mode_isolation_and_lazy_graphics_device() {
     assert!(plot_svg.is_file(), "daemon --plot-out did not write SVG");
     let svg_txt = fs::read_to_string(&plot_svg).expect("read svg");
     assert!(svg_txt.contains("<svg"), "invalid SVG output");
+    assert!(
+        !svg_txt.contains("pdf-fallback"),
+        "must not use pdf-fallback: {svg_txt}"
+    );
+    assert!(
+        svg_txt.contains("<path") || svg_txt.contains("<polyline") || svg_txt.contains("<circle"),
+        "expected vector primitives in SVG: {svg_txt}"
+    );
     assert!(warm_ms < 2000.0, "warm daemon run too slow: {warm_ms:.1}ms");
 
     let st = Command::new(xr_bin())
@@ -216,14 +224,79 @@ fn g_e5_2_daemon_mode_isolation_and_lazy_graphics_device() {
 #[test]
 fn g_e5_3_paired_factorial_benchmark_n30_wilcoxon_ci95_and_gctorture() {
     let Some(rscript) = rscript_available() else {
+        assert!(
+            std::env::var("CI").is_err(),
+            "Rscript is required in CI for Gate G-E5"
+        );
         return;
     };
     let Some(r_bin) = xr_worker::find_r_bin() else {
+        assert!(
+            std::env::var("CI").is_err(),
+            "R binary is required in CI for Gate G-E5"
+        );
         return;
     };
 
+    let five_kernels_xr = r#"@native
+habitat_suitability <- function(x: Numeric, opt: Numeric, span: Numeric): Numeric {
+  n <- length(x)
+  out <- numeric(n)
+  for (i in 1L:n) {
+    z <- (x[i] - opt) / span
+    if (z >= 0.0) {
+      out[i] <- 1.0 / (1.0 + exp(-z))
+    } else {
+      out[i] <- 0.5 * exp(z)
+    }
+  }
+  out
+}
+
+@native
+logistic_growth <- function(x: Numeric, r: Numeric, k: Numeric): Numeric {
+  n <- length(x)
+  out <- numeric(n)
+  for (i in 1L:n) {
+    out[i] <- r * x[i] * (1.0 - x[i] / k)
+  }
+  out
+}
+
+@native
+ricker_map <- function(x: Numeric, r: Numeric, k: Numeric): Numeric {
+  n <- length(x)
+  out <- numeric(n)
+  for (i in 1L:n) {
+    out[i] <- x[i] * exp(r * (1.0 - x[i] / k))
+  }
+  out
+}
+
+@native
+michaelis_menten <- function(s: Numeric, vmax: Numeric, km: Numeric): Numeric {
+  n <- length(s)
+  out <- numeric(n)
+  for (i in 1L:n) {
+    out[i] <- (vmax * s[i]) / (km + s[i])
+  }
+  out
+}
+
+@native
+gaussian_kernel <- function(x: Numeric, mu: Numeric, sig: Numeric): Numeric {
+  n <- length(x)
+  out <- numeric(n)
+  for (i in 1L:n) {
+    z <- (x[i] - mu) / sig
+    out[i] <- exp(-0.5 * z * z)
+  }
+  out
+}
+"#;
+
     let tmp = tempfile::tempdir().expect("tempdir");
-    let bundle = transpile_xr_with_native(VALID_KERNEL_XR).expect("transpile");
+    let bundle = transpile_xr_with_native(five_kernels_xr).expect("transpile");
     fs::write(
         tmp.path().join("xr_native_kernels.rs"),
         &bundle.rust_kernels_rs,
@@ -254,12 +327,25 @@ fn g_e5_3_paired_factorial_benchmark_n30_wilcoxon_ci95_and_gctorture() {
         String::from_utf8_lossy(&shlib.stderr)
     );
 
+    let ws_root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .and_then(|p| p.parent())
+        .expect("workspace root")
+        .to_path_buf();
+    let artifact_path = ws_root.join("target").join("g_e5_bench_artifact.json");
+    let artifact_r = xr_worker::strip_windows_verbatim_prefix(&artifact_path)
+        .replace('\\', "/")
+        .replace('"', "\\\"");
+
     let dll_path = xr_worker::strip_windows_verbatim_prefix(&tmp.path().join(dll_name))
         .replace('\\', "/")
         .replace('"', "\\\"");
     let bench_r = format!(
         r#"dyn.load("{dll_path}")
 {r_src}
+backend_kind <- .Call("C_xr_native_backend_kind")
+stopifnot(backend_kind %in% c("local-rustc", "prebuilt-rust"))
+
 set.seed(42L)
 N <- 300000L
 raw_temp <- rnorm(N, mean = 18.0, sd = 6.0)
@@ -321,8 +407,45 @@ ci_low <- exp(mean(lr) - t_crit * se)
 ci_high <- exp(mean(lr) + t_crit * se)
 pval <- wilcox.test(t_vec, t_nat, paired = TRUE, exact = FALSE)$p.value
 
-cat(sprintf("G_E5_BENCH med_ifelse=%.2fms med_vec=%.2fms med_nat=%.2fms gmean=%.3fx ci95=[%.3f,%.3f] wilcox_p=%.3e\n",
-    median(t_ifelse), median(t_vec), median(t_nat), gmean, ci_low, ci_high, pval))
+cat(sprintf("G_E5_BENCH backend=%s med_ifelse=%.2fms med_vec=%.2fms med_nat=%.2fms gmean=%.3fx ci95=[%.3f,%.3f] wilcox_p=%.3e\n",
+    backend_kind, median(t_ifelse), median(t_vec), median(t_nat), gmean, ci_low, ci_high, pval))
+
+# 5-kernel x 3-N sweep (10k, 100k, 300k)
+ns <- c(10000L, 100000L, 300000L)
+rows <- character(0)
+for (nn in ns) {{
+  xv <- abs(rnorm(nn, mean = 5.0, sd = 1.0)) + 0.1
+  sweep_specs <- list(
+    list(name="habitat_suitability", r_fn=function(v) .xr_fallback_habitat_suitability(v, 5.0, 1.5), n_fn=function(v) habitat_suitability(v, 5.0, 1.5)),
+    list(name="logistic_growth", r_fn=function(v) .xr_fallback_logistic_growth(v, 1.2, 10.0), n_fn=function(v) logistic_growth(v, 1.2, 10.0)),
+    list(name="ricker_map", r_fn=function(v) .xr_fallback_ricker_map(v, 1.5, 10.0), n_fn=function(v) ricker_map(v, 1.5, 10.0)),
+    list(name="michaelis_menten", r_fn=function(v) .xr_fallback_michaelis_menten(v, 2.5, 1.2), n_fn=function(v) michaelis_menten(v, 2.5, 1.2)),
+    list(name="gaussian_kernel", r_fn=function(v) .xr_fallback_gaussian_kernel(v, 5.0, 1.5), n_fn=function(v) gaussian_kernel(v, 5.0, 1.5))
+  )
+  for (sp in sweep_specs) {{
+    tr <- numeric(5L); tn <- numeric(5L)
+    for (k in 1:5) {{
+      t0 <- as.numeric(Sys.time()); invisible(sp$r_fn(xv)); tr[k] <- (as.numeric(Sys.time()) - t0) * 1000.0
+      t0 <- as.numeric(Sys.time()); invisible(sp$n_fn(xv)); tn[k] <- (as.numeric(Sys.time()) - t0) * 1000.0
+    }}
+    mr <- median(tr); mn <- median(tn); spd <- mr / max(mn, 1e-6)
+    rows <- c(rows, sprintf('    {{"kernel":"%s","n":%d,"r_median_ms":%.4f,"native_median_ms":%.4f,"median_speedup":%.4f}}', sp$name, nn, mr, mn, spd))
+  }}
+}}
+
+json_out <- paste0(
+  '{{\n',
+  sprintf('  "backend_kind": "%s",\n', backend_kind),
+  sprintf('  "os": "%s",\n', "{os_str}"),
+  sprintf('  "arch": "%s",\n', "{arch_str}"),
+  sprintf('  "paired_n300k": {{"med_ifelse_ms":%.4f,"med_vec_ms":%.4f,"med_nat_ms":%.4f,"gmean_speedup":%.4f,"ci95_low":%.4f,"ci95_high":%.4f,"wilcox_p":%.6e}},\n',
+    median(t_ifelse), median(t_vec), median(t_nat), gmean, ci_low, ci_high, pval),
+  '  "kernels": [\n',
+  paste(rows, collapse = ",\n"),
+  '\n  ]\n}}\n'
+)
+dir.create(dirname("{artifact_r}"), recursive = TRUE, showWarnings = FALSE)
+writeLines(json_out, "{artifact_r}")
 
 # gctorture(TRUE) stress verification
 x_small <- seq(-3, 3, length.out = 64L)
@@ -338,7 +461,9 @@ gctorture(FALSE)
 
 stopifnot(ci_low > 1.0, pval < 0.01)
 "#,
-        r_src = bundle.r_source
+        r_src = bundle.r_source,
+        os_str = std::env::consts::OS,
+        arch_str = std::env::consts::ARCH,
     );
     let bench_path = tmp.path().join("bench_e5.R");
     fs::write(&bench_path, bench_r).unwrap();
@@ -429,9 +554,11 @@ fn g_e5_4_out_of_sample_ab_study_4_projects_first_attempt_and_time_to_first_plot
             .unwrap();
         let tt_plot_ms = t0.elapsed().as_secs_f64() * 1000.0;
         let svg_ok = plot_file.is_file()
-            && fs::read_to_string(&plot_file)
-                .unwrap_or_default()
-                .contains("<svg");
+            && fs::read_to_string(&plot_file).is_ok_and(|s| {
+                s.contains("<svg")
+                    && !s.contains("pdf-fallback")
+                    && (s.contains("<path") || s.contains("<polyline") || s.contains("<circle"))
+            });
         println!(
             "AB_PROJECT {name}: run_ok={} svg_ok={svg_ok} time_to_first_plot_ms={tt_plot_ms:.1}",
             run_clean.status.success()

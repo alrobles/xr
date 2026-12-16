@@ -1,0 +1,8 @@
+jarlcore_run <- function(x: Numeric): Numeric {
+  repeat { acc <- x * 2; break }
+  acc
+}
+
+jarlcore_c_step <- function(x: Numeric): Numeric {
+  .Call(C_jarlcore_step, x)
+}

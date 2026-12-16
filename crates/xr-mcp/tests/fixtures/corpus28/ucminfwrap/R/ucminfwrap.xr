@@ -1,0 +1,8 @@
+ucminfwrap_run <- function(x: Numeric): Numeric {
+  repeat { acc <- x * 2; break }
+  acc
+}
+
+print.ucminfwrap_res <- function(x, ...) {
+  x
+}

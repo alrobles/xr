@@ -1,0 +1,5 @@
+Package: matrixops
+Title: Fixture Package matrixops
+Version: 0.1.12
+Description: Self-contained corpus28 fixture for matrixops.
+License: MIT

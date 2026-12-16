@@ -306,7 +306,10 @@ pub fn resolve_manifest_with_pubgrub(
             source: Some(format!("xran+{registry_url}")),
             source_tarball_sha256: pkg.tarball_sha256.clone(),
             d_xr_sha256: pkg.d_xr_sha256.clone(),
-            tree_sha256: None,
+            tree_sha256: (!pkg.tree_sha256.is_empty()).then(|| pkg.tree_sha256.clone()),
+            audit_sha256: pkg.audit_sha256.clone(),
+            signer_pubkey: pkg.signer_pubkey_hex.clone(),
+            ed25519_signature: pkg.signature_hex.clone(),
         });
         ordered.push(pkg);
     }

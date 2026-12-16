@@ -1,6 +1,7 @@
 //! Out-of-process R execution helper (ADR-003 boundary, MIT pattern inspired by oak_r_process).
 
 pub mod data;
+pub mod pdf_svg;
 pub mod r_locator;
 pub mod session;
 
@@ -9,6 +10,7 @@ use std::path::Path;
 use std::process::{Command, Output, Stdio};
 
 pub use data::{DataFrameColumnMeta, DataFramePage, WorkerProvenance};
+pub use pdf_svg::pdf_uncompressed_to_svg;
 pub use r_locator::{
     allowed_worker_env_keys, derive_sibling_r_bin, find_r_bin, find_rscript_bin,
     strip_windows_verbatim_prefix,

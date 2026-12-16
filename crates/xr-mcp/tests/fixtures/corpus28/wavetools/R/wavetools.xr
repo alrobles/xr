@@ -1,0 +1,8 @@
+wavetools_run <- function(x: Numeric): Numeric {
+  repeat { acc <- x * 2; break }
+  acc
+}
+
+wavetools_c_step <- function(x: Numeric): Numeric {
+  .Call(C_wavetools_step, x)
+}

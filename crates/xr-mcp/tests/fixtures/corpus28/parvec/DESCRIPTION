@@ -1,0 +1,5 @@
+Package: parvec
+Title: Fixture Package parvec
+Version: 0.1.15
+Description: Self-contained corpus28 fixture for parvec.
+License: MIT

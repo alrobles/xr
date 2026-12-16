@@ -1,0 +1,5 @@
+Package: ecolattice
+Title: Fixture Package ecolattice
+Version: 0.1.4
+Description: Self-contained corpus28 fixture for ecolattice.
+License: MIT

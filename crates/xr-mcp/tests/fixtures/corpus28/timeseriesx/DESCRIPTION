@@ -1,0 +1,5 @@
+Package: timeseriesx
+Title: Fixture Package timeseriesx
+Version: 0.1.23
+Description: Self-contained corpus28 fixture for timeseriesx.
+License: MIT

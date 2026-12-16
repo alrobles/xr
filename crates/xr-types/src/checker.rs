@@ -94,6 +94,7 @@ pub(crate) struct Checker<'a> {
     pub(crate) prog: &'a HirProgram,
     pub(crate) aliases: FxHashMap<String, XrType>,
     pub(crate) env: FxHashMap<String, XrType>,
+    pub(crate) binding_states: FxHashMap<String, crate::lattice::BindingState>,
     pub(crate) ascribed_vars: FxHashMap<String, XrType>,
     pub(crate) type_params_in_scope: Vec<String>,
     pub(crate) current_fn_ret: Option<XrType>,
@@ -119,6 +120,7 @@ impl<'a> Checker<'a> {
             prog,
             aliases: FxHashMap::default(),
             env: FxHashMap::default(),
+            binding_states: FxHashMap::default(),
             ascribed_vars: FxHashMap::default(),
             type_params_in_scope: Vec::new(),
             current_fn_ret: None,
@@ -276,13 +278,19 @@ impl<'a> Checker<'a> {
                     self.emit_assign_mismatch(&exp_ty, &val_ty, *target_range, Some(target));
                     self.ascribed_vars.insert(target.clone(), exp_ty.clone());
                     self.env.insert(target.clone(), exp_ty.clone());
+                    self.binding_states
+                        .insert(target.clone(), crate::lattice::BindingState::Defined);
                     exp_ty
                 } else if let Some(locked_ty) = self.ascribed_vars.get(target).cloned() {
                     self.emit_assign_mismatch(&locked_ty, &val_ty, *target_range, Some(target));
                     self.env.insert(target.clone(), locked_ty.clone());
+                    self.binding_states
+                        .insert(target.clone(), crate::lattice::BindingState::Defined);
                     locked_ty
                 } else {
                     self.env.insert(target.clone(), val_ty.clone());
+                    self.binding_states
+                        .insert(target.clone(), crate::lattice::BindingState::Defined);
                     val_ty
                 }
             }
@@ -311,6 +319,7 @@ impl<'a> Checker<'a> {
                 body,
             } => {
                 let saved_env = self.env.clone();
+                let saved_states = self.binding_states.clone();
                 let saved_ascribed = self.ascribed_vars.clone();
                 let saved_ret = self.current_fn_ret.take();
                 let saved_collected = std::mem::take(&mut self.collected_returns);
@@ -331,6 +340,8 @@ impl<'a> Checker<'a> {
                         self.ascribed_vars.insert(p.name.clone(), p_ty.clone());
                     }
                     self.env.insert(p.name.clone(), p_ty.clone());
+                    self.binding_states
+                        .insert(p.name.clone(), crate::lattice::BindingState::Defined);
                     param_sigs.push(FnParamSig {
                         name: p.name.clone(),
                         ty: p_ty,
@@ -358,6 +369,7 @@ impl<'a> Checker<'a> {
                     acc
                 };
                 self.env = saved_env;
+                self.binding_states = saved_states;
                 self.ascribed_vars = saved_ascribed;
                 self.current_fn_ret = saved_ret;
                 self.collected_returns = saved_collected;
@@ -374,6 +386,7 @@ impl<'a> Checker<'a> {
                 let _ = self.infer_expr(*cond);
                 let narrowing = self.extract_narrowing(*cond);
                 let saved = self.env.clone();
+                let saved_states = self.binding_states.clone();
 
                 if let Some((ref var, negate_in_then)) = narrowing
                     && !negate_in_then
@@ -382,7 +395,9 @@ impl<'a> Checker<'a> {
                 }
                 let then_ty = self.infer_expr(*then_branch);
                 let then_env = self.env.clone();
+                let then_states = self.binding_states.clone();
                 self.env = saved.clone();
+                self.binding_states = saved_states.clone();
 
                 if let Some(eb) = else_branch {
                     if let Some((ref var, negate_in_then)) = narrowing
@@ -392,16 +407,31 @@ impl<'a> Checker<'a> {
                     }
                     let else_ty = self.infer_expr(*eb);
                     let else_env = self.env.clone();
+                    let else_states = self.binding_states.clone();
                     self.env = crate::lattice::join_if_envs(
                         &saved,
                         &then_env,
                         Some(&else_env),
                         &self.ascribed_vars,
                     );
+                    self.binding_states = crate::lattice::join_binding_states(
+                        &saved,
+                        &saved_states,
+                        &then_env,
+                        &then_states,
+                        Some((&else_env, &else_states)),
+                    );
                     crate::lattice::lub(&then_ty, &else_ty)
                 } else {
                     self.env =
                         crate::lattice::join_if_envs(&saved, &then_env, None, &self.ascribed_vars);
+                    self.binding_states = crate::lattice::join_binding_states(
+                        &saved,
+                        &saved_states,
+                        &then_env,
+                        &then_states,
+                        None,
+                    );
                     crate::lattice::lub(&then_ty, &XrType::Null)
                 }
             }
@@ -537,8 +567,36 @@ impl<'a> Checker<'a> {
     }
 
     fn resolve_ident(&mut self, name: &str, range: TextRange) -> XrType {
-        if let Some(ty) = self.env.get(name) {
-            return ty.clone();
+        if let Some(ty) = self.env.get(name).cloned() {
+            if self.binding_states.get(name) == Some(&crate::lattice::BindingState::MaybeUndefined)
+            {
+                self.diagnostics.push(DiagnosticIr::with_fixes(
+                    "XR0307",
+                    Severity::Warning,
+                    CompilerPhase::Typecheck,
+                    self.document_version,
+                    format!(
+                        "Symbol '{name}': variable may be uninitialized on some control-flow paths"
+                    ),
+                    self.index.span_for_range(self.file, range),
+                    Vec::new(),
+                    DiagnosticFacts {
+                        fact_type: FactType::SearchPathFallback,
+                        symbol_kind: SymbolKind::Local,
+                        resolution_mode: ResolutionMode::Lexical,
+                        certainty: Certainty::PossibleDynamicSearchPath,
+                        expected: None,
+                        found: None,
+                        column: None,
+                        symbol: Some(name.to_string()),
+                        detail: Some(
+                            "variable may be uninitialized on some control-flow paths".to_string(),
+                        ),
+                    },
+                    Vec::new(),
+                ));
+            }
+            return ty;
         }
         let entries = base_manifest().lookup_symbol(name);
         if !entries.is_empty() {
@@ -549,7 +607,7 @@ impl<'a> Checker<'a> {
         }
         self.diagnostics.push(DiagnosticIr::with_fixes(
             "XR0301",
-            Severity::Warning,
+            Severity::Error,
             CompilerPhase::Typecheck,
             self.document_version,
             format!("Symbol '{name}' not found in lexical scope or base R manifest"),
@@ -674,40 +732,85 @@ impl<'a> Checker<'a> {
         body: ExprId,
     ) {
         let before = self.env.clone();
+        let before_states = self.binding_states.clone();
+        let is_repeat = pre_bind.is_none() && cond.is_none();
         if self.loop_depth < 2 {
             self.loop_depth += 1;
             let diag_len = self.diagnostics.len();
             if let Some((ref v, ref ty)) = pre_bind {
                 self.env.insert(v.clone(), ty.clone());
+                self.binding_states
+                    .insert(v.clone(), crate::lattice::BindingState::Defined);
             }
             if let Some(c) = cond {
                 let _ = self.infer_expr(c);
             }
             let _ = self.infer_expr(body);
             let after1 = self.env.clone();
+            let after1_states = self.binding_states.clone();
             self.diagnostics.truncate(diag_len);
             let widened = crate::lattice::join_if_envs(&before, &after1, None, &self.ascribed_vars);
+            let widened_states = if is_repeat {
+                after1_states.clone()
+            } else {
+                crate::lattice::join_binding_states(
+                    &before,
+                    &before_states,
+                    &after1,
+                    &after1_states,
+                    None,
+                )
+            };
             self.env = widened.clone();
+            self.binding_states = widened_states.clone();
             if let Some((ref v, ref ty)) = pre_bind {
                 self.env.insert(v.clone(), ty.clone());
+                self.binding_states
+                    .insert(v.clone(), crate::lattice::BindingState::Defined);
             }
             if let Some(c) = cond {
                 let _ = self.infer_expr(c);
             }
             let _ = self.infer_expr(body);
             let after2 = self.env.clone();
+            let after2_states = self.binding_states.clone();
             self.loop_depth -= 1;
             self.env = crate::lattice::join_if_envs(&widened, &after2, None, &self.ascribed_vars);
+            self.binding_states = if is_repeat {
+                after2_states
+            } else {
+                crate::lattice::join_binding_states(
+                    &before,
+                    &before_states,
+                    &after2,
+                    &after2_states,
+                    None,
+                )
+            };
         } else {
             if let Some((ref v, ref ty)) = pre_bind {
                 self.env.insert(v.clone(), ty.clone());
+                self.binding_states
+                    .insert(v.clone(), crate::lattice::BindingState::Defined);
             }
             if let Some(c) = cond {
                 let _ = self.infer_expr(c);
             }
             let _ = self.infer_expr(body);
             let after = self.env.clone();
+            let after_states = self.binding_states.clone();
             self.env = crate::lattice::join_if_envs(&before, &after, None, &self.ascribed_vars);
+            self.binding_states = if is_repeat {
+                after_states
+            } else {
+                crate::lattice::join_binding_states(
+                    &before,
+                    &before_states,
+                    &after,
+                    &after_states,
+                    None,
+                )
+            };
         }
     }
 

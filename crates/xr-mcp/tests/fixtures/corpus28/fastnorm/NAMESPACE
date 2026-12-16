@@ -1,0 +1,2 @@
+export(fastnorm_run)
+S3method(print, fastnorm_res)

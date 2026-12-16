@@ -81,6 +81,9 @@ fn m5_multifile_pkg_check_and_offline_cas_library_materialization() {
                 source_tarball_sha256: "0".repeat(64),
                 d_xr_sha256: None,
                 tree_sha256: None,
+                audit_sha256: None,
+                signer_pubkey: None,
+                ed25519_signature: None,
             },
             LockedPackage {
                 name: "tinydep".to_string(),
@@ -89,6 +92,9 @@ fn m5_multifile_pkg_check_and_offline_cas_library_materialization() {
                 source_tarball_sha256: entry.tarball_sha256.clone(),
                 d_xr_sha256: None,
                 tree_sha256: None,
+                audit_sha256: None,
+                signer_pubkey: None,
+                ed25519_signature: None,
             },
         ],
     };
@@ -177,6 +183,9 @@ fn m5_security_rejects_lockfile_traversal_and_supports_multiline_namespace() {
             source_tarball_sha256: "a".repeat(64),
             d_xr_sha256: None,
             tree_sha256: None,
+            audit_sha256: None,
+            signer_pubkey: None,
+            ed25519_signature: None,
         }],
     };
     let err = lock

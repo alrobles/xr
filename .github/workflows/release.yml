@@ -1,0 +1,74 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+jobs:
+  release-3os:
+    name: Build Release (${{ matrix.os }})
+    if: ${{ !github.event.repository.private || vars.ENABLE_PRIVATE_HOSTED_CI == 'true' }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            ext: tar.gz
+          - os: macos-latest
+            target: aarch64-apple-darwin
+            ext: tar.gz
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            ext: zip
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Build release binaries (--locked)
+        run: cargo build --release --locked -p xr-cli -p xr-worker
+
+      - name: Package release archive (Unix)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          VERSION=$(grep -m1 '^version = ' Cargo.toml | sed -E 's/version = "(.*)"/\1/')
+          PKG="xr-v${VERSION}-${{ matrix.target }}"
+          mkdir -p "dist/${PKG}/bin" "dist/${PKG}/stubs"
+          install -m 0755 target/release/xr "dist/${PKG}/bin/xr"
+          install -m 0755 target/release/xr-worker "dist/${PKG}/bin/xr-worker"
+          cp LICENSE NOTICE.md README.md "dist/${PKG}/"
+          cp -r stubs/tier0 "dist/${PKG}/stubs/tier0"
+          tar -C dist -czf "dist/${PKG}.tar.gz" "${PKG}"
+          (cd dist && sha256sum "${PKG}.tar.gz" > "SHA256SUMS-${{ matrix.target }}.txt")
+
+      - name: Package release archive (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $versionLine = (Select-String -Path Cargo.toml -Pattern '^version = "(.*)"' | Select-Object -First 1)
+          $ver = $versionLine.Matches.Groups[1].Value
+          $pkg = "xr-v$ver-${{ matrix.target }}"
+          New-Item -ItemType Directory -Force -Path "dist\$pkg\bin", "dist\$pkg\stubs" | Out-Null
+          Copy-Item target\release\xr.exe "dist\$pkg\bin\xr.exe"
+          Copy-Item target\release\xr-worker.exe "dist\$pkg\bin\xr-worker.exe"
+          Copy-Item LICENSE, NOTICE.md, README.md "dist\$pkg\"
+          Copy-Item -Recurse stubs\tier0 "dist\$pkg\stubs\tier0"
+          Compress-Archive -Path "dist\$pkg" -DestinationPath "dist\$pkg.zip" -Force
+          $hash = (Get-FileHash "dist\$pkg.zip" -Algorithm SHA256).Hash.ToLower()
+          "$hash  $pkg.zip" | Out-File -FilePath "dist\SHA256SUMS-${{ matrix.target }}.txt" -Encoding ascii
+
+      - name: Upload release archive
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ matrix.target }}
+          path: |
+            dist/xr-v*.tar.gz
+            dist/xr-v*.zip
+            dist/SHA256SUMS-*.txt

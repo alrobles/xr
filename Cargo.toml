@@ -21,9 +21,9 @@ members = [
 version = "0.2.0"
 authors = ["alrobles Factory"]
 edition = "2024"
-rust-version = "1.85"
+rust-version = "1.89"
 license = "MIT"
-repository = "https://github.com/alrobles/xr"
+repository = "https://github.com/alrobles/xr-devel"
 
 [workspace.dependencies]
 air_r_factory = { path = "./crates/xr-syntax/vendor/air_r_factory" }
@@ -50,6 +50,7 @@ annotate-snippets = "0.11"
 anyhow = "1.0.104"
 bumpalo = "3.16"
 clap = { version = "4.5.20", features = ["derive"] }
+ed25519-dalek = { version = "2", default-features = false }
 flate2 = "1.0"
 hex = "0.4"
 insta = { version = "1.40.0", features = ["json"] }

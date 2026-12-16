@@ -66,12 +66,16 @@ fn make_index_entry(
         imports,
         suggests: Vec::new(),
         linking_to,
-        tarball_sha256: sha.clone(),
-        tree_sha256: sha,
+        tarball_sha256: sha,
+        tree_sha256: String::new(),
         d_xr_sha256: None,
         tarball_path: cas_rel,
         stub_path: None,
         size_bytes: bytes.len() as u64,
+        audit_sha256: None,
+        signing_payload: None,
+        signer_pubkey_hex: None,
+        signature_hex: None,
     }
 }
 
@@ -98,6 +102,10 @@ fn dummy_entry(
         tarball_path: "cas/dummy.tar.gz".to_string(),
         stub_path: None,
         size_bytes: 1,
+        audit_sha256: None,
+        signing_payload: None,
+        signer_pubkey_hex: None,
+        signature_hex: None,
     }
 }
 

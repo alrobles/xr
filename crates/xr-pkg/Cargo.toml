@@ -10,6 +10,7 @@ description = "Deterministic R/xr package manager with xr.lock TOML and CAS"
 
 [dependencies]
 anyhow = { workspace = true }
+ed25519-dalek = { workspace = true }
 flate2 = { workspace = true }
 hex = { workspace = true }
 pubgrub = { workspace = true }

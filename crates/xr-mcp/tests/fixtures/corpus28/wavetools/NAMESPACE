@@ -1,0 +1,2 @@
+export(wavetools_run)
+useDynLib(wavetools, .registration = TRUE)

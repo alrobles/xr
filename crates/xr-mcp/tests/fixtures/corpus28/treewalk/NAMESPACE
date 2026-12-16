@@ -1,0 +1,2 @@
+export(treewalk_run)
+useDynLib(treewalk, .registration = TRUE)

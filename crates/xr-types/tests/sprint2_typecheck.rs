@@ -158,7 +158,7 @@ fn native_lintr_jarl_rules_xr0401_to_xr0408_with_autofix() {
     }
 
     for expected_code in [
-        "XR0401", "XR0402", "XR0403", "XR0404", "XR0405", "XR0406", "XR0407", "XR0408", "XR0409",
+        "XR0401", "XR0402", "XR0403", "XR0404", "XR0406", "XR0407", "XR0408", "XR0409", "XR0410",
     ] {
         assert!(
             diags.iter().any(|d| d.code == expected_code),

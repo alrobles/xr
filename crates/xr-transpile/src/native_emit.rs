@@ -35,7 +35,7 @@ pub(crate) fn render_r_wrapper(k: &NativeKernelSpec) -> String {
 
 pub(crate) fn render_rust_kernels(kernels: &[NativeKernelSpec]) -> String {
     let mut out = String::from(
-        "#![no_std]\n#![allow(non_snake_case, unused_variables, unused_mut)]\n\n#[cfg(not(test))]\n#[panic_handler]\nfn panic(_info: &core::panic::PanicInfo) -> ! { loop {} }\n\n#[unsafe(no_mangle)]\npub extern \"C\" fn rust_eh_personality() {}\n\nunsafe extern \"C\" {\n    fn exp(x: f64) -> f64;\n    fn log(x: f64) -> f64;\n    fn log1p(x: f64) -> f64;\n    fn sqrt(x: f64) -> f64;\n    fn fabs(x: f64) -> f64;\n    fn sin(x: f64) -> f64;\n    fn cos(x: f64) -> f64;\n    fn tanh(x: f64) -> f64;\n    fn pow(x: f64, y: f64) -> f64;\n}\n\n",
+        "#![no_std]\n#![allow(non_snake_case, unused_variables, unused_mut)]\n\n#[cfg(not(test))]\n#[panic_handler]\nfn panic(_info: &core::panic::PanicInfo) -> ! {\n    #[cfg(any(target_arch = \"x86_64\", target_arch = \"x86\"))]\n    unsafe { core::arch::asm!(\"ud2\", options(noreturn, nostack)); }\n    #[cfg(target_arch = \"aarch64\")]\n    unsafe { core::arch::asm!(\"brk #0x1\", options(noreturn, nostack)); }\n    #[cfg(not(any(target_arch = \"x86_64\", target_arch = \"x86\", target_arch = \"aarch64\")))]\n    loop { core::hint::spin_loop(); }\n}\n\n#[unsafe(no_mangle)]\npub extern \"C\" fn rust_eh_personality() {}\n\n#[unsafe(no_mangle)]\npub extern \"C\" fn xr_native_backend_id() -> i32 { 1 }\n\nunsafe extern \"C\" {\n    fn exp(x: f64) -> f64;\n    fn log(x: f64) -> f64;\n    fn log1p(x: f64) -> f64;\n    fn sqrt(x: f64) -> f64;\n    fn fabs(x: f64) -> f64;\n    fn sin(x: f64) -> f64;\n    fn cos(x: f64) -> f64;\n    fn tanh(x: f64) -> f64;\n    fn pow(x: f64, y: f64) -> f64;\n}\n\n",
     );
     for k in kernels {
         let mut c_params = Vec::new();
@@ -64,7 +64,7 @@ pub(crate) fn render_rust_kernels(kernels: &[NativeKernelSpec]) -> String {
 
 pub(crate) fn render_c_shim(kernels: &[NativeKernelSpec]) -> String {
     let mut out = String::from(
-        "#include <R.h>\n#include <Rinternals.h>\n#include <R_ext/Rdynload.h>\n#include <R_ext/Visibility.h>\n#include <stdint.h>\n#include <stddef.h>\n\nstatic void xr_native_noop_fin(SEXP xptr) { (void)xptr; }\n\n",
+        "#include <R.h>\n#include <Rinternals.h>\n#include <R_ext/Rdynload.h>\n#include <R_ext/Visibility.h>\n#include <stdint.h>\n#include <stddef.h>\n\nextern int xr_native_backend_id(void);\n\nSEXP C_xr_native_backend_kind(void) {\n    int id = xr_native_backend_id();\n    const char *kind = \"c99-fallback\";\n    if (id == 1) {\n#ifdef XR_NATIVE_PREBUILT\n        kind = \"prebuilt-rust\";\n#else\n        kind = \"local-rustc\";\n#endif\n    }\n    return Rf_mkString(kind);\n}\n\nstatic void xr_native_noop_fin(SEXP xptr) { (void)xptr; }\n\n",
     );
     for k in kernels {
         let mut c_sig = Vec::new();
@@ -108,7 +108,9 @@ pub(crate) fn render_c_shim(kernels: &[NativeKernelSpec]) -> String {
 }
 
 pub(crate) fn render_c_fallback(kernels: &[NativeKernelSpec]) -> String {
-    let mut out = String::from("#include <math.h>\n#include <stdbool.h>\n#include <stddef.h>\n\n");
+    let mut out = String::from(
+        "#include <math.h>\n#include <stdbool.h>\n#include <stddef.h>\n\nint xr_native_backend_id(void) { return 2; }\n\n",
+    );
     for k in kernels {
         let mut c_params = Vec::new();
         for (p, is_v) in &k.params {
@@ -131,8 +133,8 @@ pub(crate) fn render_c_fallback(kernels: &[NativeKernelSpec]) -> String {
 
 pub(crate) fn render_makevars(win: bool) -> String {
     if win {
-        "PKG_LIBS = libxr_native_kernels.a -lm\nall: $(SHLIB)\n$(SHLIB): libxr_native_kernels.a\nlibxr_native_kernels.a: xr_native_kernels.rs xr_native_c_fallback.c\n\t@if [ -f prebuilt/x86_64/libxr_native_kernels.a ]; then cp prebuilt/x86_64/libxr_native_kernels.a $@; elif command -v rustc >/dev/null 2>&1 && rustup target list --installed 2>/dev/null | grep -q x86_64-pc-windows-gnu; then rustc --edition=2021 --crate-type=staticlib --target x86_64-pc-windows-gnu -C opt-level=3 -C panic=abort -o $@ xr_native_kernels.rs; else $(CC) $(CFLAGS) -O3 -c xr_native_c_fallback.c -o xr_native_c_fallback.o && $(AR) rcs $@ xr_native_c_fallback.o; fi\n".to_string()
+        "ifneq ($(wildcard prebuilt/windows-x86_64-gnu/libxr_native_kernels.a),)\nPKG_CPPFLAGS = -DXR_NATIVE_PREBUILT=1\nendif\nPKG_LIBS = libxr_native_kernels.a -lm\nall: $(SHLIB)\n$(SHLIB): libxr_native_kernels.a\nlibxr_native_kernels.a: xr_native_kernels.rs xr_native_c_fallback.c\n\t@if [ -f prebuilt/windows-x86_64-gnu/libxr_native_kernels.a ]; then cp prebuilt/windows-x86_64-gnu/libxr_native_kernels.a $@; elif command -v rustc >/dev/null 2>&1 && rustup target list --installed 2>/dev/null | grep -q x86_64-pc-windows-gnu; then rustc --edition=2021 --crate-type=staticlib --target x86_64-pc-windows-gnu -C opt-level=3 -C panic=abort -o $@ xr_native_kernels.rs; else $(CC) $(CFLAGS) -O3 -c xr_native_c_fallback.c -o xr_native_c_fallback.o && $(AR) rcs $@ xr_native_c_fallback.o; fi\n".to_string()
     } else {
-        "PKG_LIBS = libxr_native_kernels.a -lm\nall: $(SHLIB)\n$(SHLIB): libxr_native_kernels.a\nlibxr_native_kernels.a: xr_native_kernels.rs xr_native_c_fallback.c\n\t@ARCH=$$(uname -m); if [ \"$$ARCH\" = \"arm64\" ]; then ARCH=aarch64; fi; if [ -f \"prebuilt/$$ARCH/libxr_native_kernels.a\" ]; then cp \"prebuilt/$$ARCH/libxr_native_kernels.a\" $@; elif command -v rustc >/dev/null 2>&1; then rustc --edition=2021 --crate-type=staticlib -C opt-level=3 -C panic=abort -o $@ xr_native_kernels.rs; else $(CC) $(CFLAGS) -O3 -c xr_native_c_fallback.c -o xr_native_c_fallback.o && $(AR) rcs $@ xr_native_c_fallback.o; fi\n".to_string()
+        "XR_OS := $(shell uname -s | tr '[:upper:]' '[:lower:]' | sed 's/^darwin$$/macos/')\nXR_ARCH := $(shell uname -m | sed 's/^arm64$$/aarch64/')\nXR_TARGET_ID := $(XR_OS)-$(XR_ARCH)\nifneq ($(wildcard prebuilt/$(XR_TARGET_ID)/libxr_native_kernels.a),)\nPKG_CPPFLAGS = -DXR_NATIVE_PREBUILT=1\nendif\nPKG_LIBS = libxr_native_kernels.a -lm\nall: $(SHLIB)\n$(SHLIB): libxr_native_kernels.a\nlibxr_native_kernels.a: xr_native_kernels.rs xr_native_c_fallback.c\n\t@OS=$$(uname -s | tr '[:upper:]' '[:lower:]'); [ \"$$OS\" = \"darwin\" ] && OS=macos; ARCH=$$(uname -m); [ \"$$ARCH\" = \"arm64\" ] && ARCH=aarch64; TARGET_ID=\"$${OS}-$${ARCH}\"; if [ -f \"prebuilt/$$TARGET_ID/libxr_native_kernels.a\" ]; then cp \"prebuilt/$$TARGET_ID/libxr_native_kernels.a\" $@; elif command -v rustc >/dev/null 2>&1; then rustc --edition=2021 --crate-type=staticlib -C opt-level=3 -C panic=abort -o $@ xr_native_kernels.rs; else $(CC) $(CFLAGS) -O3 -c xr_native_c_fallback.c -o xr_native_c_fallback.o && $(AR) rcs $@ xr_native_c_fallback.o; fi\n".to_string()
     }
 }

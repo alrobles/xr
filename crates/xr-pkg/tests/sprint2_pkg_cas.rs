@@ -25,6 +25,9 @@ fn locked(name: &str, version: &str, sha: &str) -> LockedPackage {
         source_tarball_sha256: sha.to_owned(),
         d_xr_sha256: None,
         tree_sha256: None,
+        audit_sha256: None,
+        signer_pubkey: None,
+        ed25519_signature: None,
     }
 }
 

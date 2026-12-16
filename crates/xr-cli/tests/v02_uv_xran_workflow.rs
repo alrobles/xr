@@ -94,6 +94,10 @@ fn port_build_tarball_file_registry_add_sync_and_check_stub() {
             tarball_path: cas_rel,
             stub_path: None,
             size_bytes: tb_bytes.len() as u64,
+            audit_sha256: None,
+            signing_payload: None,
+            signer_pubkey_hex: None,
+            signature_hex: None,
         }],
     );
     fs::write(
@@ -180,7 +184,7 @@ fn port_build_tarball_file_registry_add_sync_and_check_stub() {
 fn xr_check_deny_warnings_and_unbounded_lint_fix() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let warn_file = tmp.path().join("warn.xr");
-    fs::write(&warn_file, "x <- unknown_warn_var + 1\n").expect("write warn.xr");
+    fs::write(&warn_file, "if (TRUE) { v <- 1 }\nx <- v + 1\n").expect("write warn.xr");
 
     let chk_default = Command::new(xr_bin())
         .args(["check", warn_file.to_str().unwrap()])

@@ -1,0 +1,5 @@
+Package: fastnorm
+Title: Fixture Package fastnorm
+Version: 0.1.5
+Description: Self-contained corpus28 fixture for fastnorm.
+License: MIT

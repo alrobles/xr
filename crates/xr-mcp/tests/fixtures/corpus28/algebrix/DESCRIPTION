@@ -1,0 +1,5 @@
+Package: algebrix
+Title: Fixture Package algebrix
+Version: 0.1.0
+Description: Self-contained corpus28 fixture for algebrix.
+License: MIT

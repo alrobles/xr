@@ -7,14 +7,18 @@ use std::process::{Command, ExitCode};
 
 use anyhow::{Context, bail};
 use sha2::{Digest, Sha256};
-use xr_diagnostic::{Severity, render_human};
+use xr_diagnostic::{
+    Certainty, CompilerPhase, DiagnosticFacts, DiagnosticIr, DualSpan, FactType, ResolutionMode,
+    Severity, SymbolKind, Utf8Span1Based, Utf16Span0Based, render_human,
+};
 use xr_mcp::check_source_in_project;
 use xr_pkg::{
-    CasStore, DependencySpec, ProjectSection, XrLockfile, XrProjectManifest, XranClient,
-    build_dual_xran_tarball, compile_materialized_r_library, default_cas_dir, ensure_pkg_allowed,
-    materialize_offline_library, normalize_pkg_query, port_r_package, resolve_manifest_to_lockfile,
+    CasStore, DependencySpec, ProjectSection, RegistryConfig, XrLockfile, XrProjectManifest,
+    XranClient, build_dual_xran_tarball, compile_materialized_r_library, default_cas_dir,
+    ensure_pkg_allowed, materialize_offline_library, normalize_pkg_query, port_r_package,
+    resolve_manifest_to_lockfile,
 };
-use xr_transpile::{NativeBundleOutput, transpile_xr_with_native};
+use xr_transpile::{NativeBundleOutput, transpile_xr_with_native_named};
 
 pub const DEFAULT_XRAN_URL: &str = "http://127.0.0.1:8788";
 
@@ -43,7 +47,7 @@ pub fn cmd_init(
             version: "0.1.0".to_string(),
             r_version: "4.3.3".to_string(),
         },
-        registry: registry.map(str::to_string),
+        registry: registry.map(|r| RegistryConfig::Url(r.to_string())),
         dependencies: BTreeMap::new(),
     };
     fs::write(&toml_path, manifest.to_toml_pretty()?)?;
@@ -74,7 +78,7 @@ pub fn cmd_add(
                 version: "0.1.0".to_string(),
                 r_version: "4.3.3".to_string(),
             },
-            registry: registry_override.map(str::to_string),
+            registry: registry_override.map(|r| RegistryConfig::Url(r.to_string())),
             dependencies: BTreeMap::new(),
         }
     };
@@ -88,10 +92,10 @@ pub fn cmd_add(
 
     let reg_url = resolve_registry_url(&manifest, registry_override);
     if manifest.registry.is_none() && registry_override.is_some() {
-        manifest.registry = Some(reg_url.clone());
+        manifest.registry = Some(RegistryConfig::Url(reg_url.clone()));
     }
 
-    let client = XranClient::new(&reg_url)?;
+    let client = client_for_manifest(&reg_url, &manifest)?;
     let index = client.fetch_index()?;
     let versions = index
         .packages
@@ -140,7 +144,7 @@ pub fn cmd_lock(project: &Path, registry_override: Option<&str>) -> anyhow::Resu
     let toml_path = project.join("xr.toml");
     let manifest = XrProjectManifest::from_toml_str(&fs::read_to_string(&toml_path)?)?;
     let reg_url = resolve_registry_url(&manifest, registry_override);
-    let client = XranClient::new(&reg_url)?;
+    let client = client_for_manifest(&reg_url, &manifest)?;
     let index = client.fetch_index()?;
     let (lock, _) = resolve_manifest_to_lockfile(&manifest, &index, &reg_url)?;
     let lock_path = project.join("xr.lock");
@@ -179,7 +183,7 @@ fn lock_and_sync(
     let toml_path = project.join("xr.toml");
     let manifest = XrProjectManifest::from_toml_str(&fs::read_to_string(&toml_path)?)?;
     let reg_url = resolve_registry_url(&manifest, registry_override);
-    let client = XranClient::new(&reg_url)?;
+    let client = client_for_manifest(&reg_url, &manifest)?;
     let index = client.fetch_index()?;
     let (lock, ordered) = resolve_manifest_to_lockfile(&manifest, &index, &reg_url)?;
     fs::write(project.join("xr.lock"), lock.to_toml_pretty()?)?;
@@ -249,12 +253,64 @@ pub fn cmd_port(src_dir: &Path, out_dir: &Path, name: Option<&str>) -> anyhow::R
     Ok(ExitCode::SUCCESS)
 }
 
+pub fn make_runtime_diagnostic(
+    file: &str,
+    code: &str,
+    phase: CompilerPhase,
+    fact_type: FactType,
+    message: &str,
+    line_1based: usize,
+    col_1based: usize,
+) -> DiagnosticIr {
+    let ln = line_1based.max(1);
+    let cl = col_1based.max(1);
+    let span = DualSpan {
+        file: file.to_string(),
+        byte_start: 0,
+        byte_end: 0,
+        utf8_1based: Utf8Span1Based {
+            start_line: ln,
+            start_col: cl,
+            end_line: ln,
+            end_col: cl,
+        },
+        utf16_0based: Utf16Span0Based {
+            start_line: ln - 1,
+            start_col: cl - 1,
+            end_line: ln - 1,
+            end_col: cl - 1,
+        },
+    };
+    DiagnosticIr::with_fixes(
+        code,
+        Severity::Error,
+        phase,
+        1,
+        message,
+        span,
+        Vec::new(),
+        DiagnosticFacts {
+            fact_type,
+            symbol_kind: SymbolKind::Unknown,
+            resolution_mode: ResolutionMode::DynamicFallback,
+            certainty: Certainty::PossibleDynamicSearchPath,
+            expected: None,
+            found: None,
+            column: None,
+            symbol: None,
+            detail: Some(message.to_string()),
+        },
+        Vec::new(),
+    )
+}
+
 pub fn cmd_run(
     script: &Path,
     deny_warnings: bool,
     daemon: bool,
     no_native: bool,
     plot_out: Option<&Path>,
+    agent_json: bool,
     args: &[String],
 ) -> anyhow::Result<ExitCode> {
     let source = fs::read_to_string(script)
@@ -265,13 +321,18 @@ pub fn cmd_run(
         if d.severity == Severity::Error || (deny_warnings && d.severity == Severity::Warning) {
             has_err = true;
         }
-        eprintln!("{}", render_human(d, &source));
+        if !agent_json {
+            eprintln!("{}", render_human(d, &source));
+        }
     }
     if has_err {
+        if agent_json {
+            println!("{}", serde_json::to_string_pretty(&diags)?);
+        }
         return Ok(ExitCode::from(1));
     }
 
-    let bundle = transpile_xr_with_native(&source)?;
+    let bundle = transpile_xr_with_native_named(&source, &script.to_string_lossy())?;
     let mut r_body = bundle.r_source.clone();
     if bundle.has_native
         && !no_native
@@ -286,7 +347,29 @@ pub fn cmd_run(
     let r_lib_dir = find_r_lib_dir(script);
     if daemon {
         let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
-        return crate::daemon::run_via_daemon(&cwd, r_lib_dir.as_deref(), args, &r_body, plot_out);
+        return match crate::daemon::run_via_daemon(
+            &cwd,
+            r_lib_dir.as_deref(),
+            args,
+            &r_body,
+            plot_out,
+        ) {
+            Ok(code) => Ok(code),
+            Err(err) if agent_json => {
+                let d = make_runtime_diagnostic(
+                    &script.to_string_lossy(),
+                    "XR0601",
+                    CompilerPhase::Runtime,
+                    FactType::RuntimeExecutionError,
+                    &format!("{err:#}"),
+                    1,
+                    1,
+                );
+                println!("{}", serde_json::to_string_pretty(&[d])?);
+                Ok(ExitCode::from(1))
+            }
+            Err(err) => Err(err),
+        };
     }
 
     let lib_preamble = r_lib_dir
@@ -298,18 +381,34 @@ pub fn cmd_run(
         })
         .unwrap_or_default();
 
-    let plot_preamble = plot_out
-        .map(|p| {
+    let pdf_tmp = if plot_out.is_some() {
+        Some(
+            tempfile::Builder::new()
+                .prefix("xr_plot_")
+                .suffix(".pdf")
+                .tempfile()?
+                .into_temp_path(),
+        )
+    } else {
+        None
+    };
+
+    let plot_preamble = match (plot_out, pdf_tmp.as_ref()) {
+        (Some(p), Some(pdf_p)) => {
             let clean = xr_worker::strip_windows_verbatim_prefix(p)
                 .replace('\\', "/")
                 .replace('"', "\\\"");
+            let clean_pdf = xr_worker::strip_windows_verbatim_prefix(pdf_p)
+                .replace('\\', "/")
+                .replace('"', "\\\"");
             format!(
-                ".xr_plot_out <- \"{clean}\"; .xr_plot_before <- grDevices::dev.cur(); if (!identical(.Platform$OS.type, \"windows\")) {{ suppressWarnings(tryCatch(grDevices::svg(filename = .xr_plot_out, width = 7, height = 4.6, bg = \"#ffffff\"), error = function(e) NULL)) }}; if (grDevices::dev.cur() <= .xr_plot_before) {{ .xr_pdf_tmp <- tempfile(fileext = \".pdf\"); suppressWarnings(tryCatch(grDevices::pdf(file = .xr_pdf_tmp, width = 7, height = 4.6, bg = \"#ffffff\"), error = function(e) NULL)) }} else {{ .xr_pdf_tmp <- \"\" }}\n"
+                ".xr_plot_out <- \"{clean}\"; .xr_pdf_tmp <- \"\"; .xr_plot_before <- grDevices::dev.cur(); if (requireNamespace(\"svglite\", quietly = TRUE)) {{ suppressWarnings(tryCatch(svglite::svglite(file = .xr_plot_out, width = 7, height = 4.6, bg = \"#ffffff\"), error = function(e) NULL)) }}; if (grDevices::dev.cur() <= .xr_plot_before && !identical(.Platform$OS.type, \"windows\") && isTRUE(capabilities(\"cairo\"))) {{ suppressWarnings(tryCatch(grDevices::svg(filename = .xr_plot_out, width = 7, height = 4.6, bg = \"#ffffff\"), error = function(e) NULL)) }}; if (grDevices::dev.cur() <= .xr_plot_before) {{ .xr_pdf_tmp <- \"{clean_pdf}\"; suppressWarnings(tryCatch(grDevices::pdf(file = .xr_pdf_tmp, width = 7, height = 4.6, bg = \"#ffffff\", compress = FALSE, colormodel = \"rgb\", useKerning = FALSE, useDingbats = FALSE), error = function(e) NULL)) }}\n"
             )
-        })
-        .unwrap_or_default();
+        }
+        _ => String::new(),
+    };
     let plot_epilogue = if plot_out.is_some() {
-        "\ntryCatch(grDevices::dev.off(), error = function(e) NULL)\nif (nzchar(.xr_pdf_tmp) && file.exists(.xr_pdf_tmp)) { writeLines(sprintf('<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"504\" height=\"331\" data-xr-device=\"pdf-fallback\" data-pdf-bytes=\"%d\"><rect width=\"100%%\" height=\"100%%\" fill=\"#ffffff\"/></svg>', as.integer(file.info(.xr_pdf_tmp)$size)), .xr_plot_out); unlink(.xr_pdf_tmp) }\n"
+        "\ntryCatch(grDevices::dev.off(), error = function(e) NULL)\n"
     } else {
         ""
     };
@@ -331,12 +430,65 @@ pub fn cmd_run(
             "Rscript"
         })
     });
+    if agent_json {
+        let output = Command::new(rscript_bin)
+            .arg("--vanilla")
+            .arg(&tmp_path)
+            .args(args)
+            .output()
+            .context("failed to execute Rscript --vanilla")?;
+        if !output.status.success() {
+            let stderr_s = String::from_utf8_lossy(&output.stderr);
+            let stdout_s = String::from_utf8_lossy(&output.stdout);
+            let msg = format!(
+                "{}{}",
+                stderr_s.trim(),
+                if stdout_s.trim().is_empty() {
+                    String::new()
+                } else {
+                    format!(" | stdout: {}", stdout_s.trim())
+                }
+            );
+            let d = make_runtime_diagnostic(
+                &script.to_string_lossy(),
+                "XR0601",
+                CompilerPhase::Runtime,
+                FactType::RuntimeExecutionError,
+                if msg.is_empty() {
+                    "Rscript exited with non-zero status"
+                } else {
+                    &msg
+                },
+                1,
+                1,
+            );
+            println!("{}", serde_json::to_string_pretty(&[d])?);
+            return Ok(ExitCode::from(output.status.code().unwrap_or(1) as u8));
+        }
+        print!("{}", String::from_utf8_lossy(&output.stdout));
+        return Ok(ExitCode::SUCCESS);
+    }
     let status = Command::new(rscript_bin)
         .arg("--vanilla")
         .arg(&tmp_path)
         .args(args)
         .status()
         .context("failed to execute Rscript --vanilla")?;
+
+    if let (Some(svg_path), Some(pdf_p)) = (plot_out, pdf_tmp.as_ref())
+        && pdf_p.exists()
+        && let Ok(pdf_bytes) = fs::read(pdf_p)
+        && pdf_bytes.starts_with(b"%PDF-")
+    {
+        let svg = xr_worker::pdf_uncompressed_to_svg(&pdf_bytes)
+            .context("failed to convert R PDF plot to vector SVG")?;
+        if let Some(parent) = svg_path.parent()
+            && !parent.as_os_str().is_empty()
+        {
+            fs::create_dir_all(parent)?;
+        }
+        fs::write(svg_path, svg)?;
+    }
 
     Ok(ExitCode::from(status.code().unwrap_or(1) as u8))
 }
@@ -415,7 +567,22 @@ fn find_r_lib_dir(script: &Path) -> Option<PathBuf> {
 fn resolve_registry_url(manifest: &XrProjectManifest, override_url: Option<&str>) -> String {
     override_url
         .map(str::to_string)
-        .or_else(|| manifest.registry.clone())
+        .or_else(|| {
+            manifest
+                .registry
+                .as_ref()
+                .and_then(|r| r.url().map(str::to_string))
+        })
         .or_else(|| std::env::var("XRAN_REGISTRY_URL").ok())
         .unwrap_or_else(|| DEFAULT_XRAN_URL.to_string())
+}
+
+fn client_for_manifest(reg_url: &str, manifest: &XrProjectManifest) -> anyhow::Result<XranClient> {
+    let mut client = XranClient::new(reg_url)?;
+    if client.trusted_pubkey.is_none()
+        && let Some(pk_hex) = manifest.registry.as_ref().and_then(|r| r.trusted_pubkey())
+    {
+        client = client.with_trusted_pubkey(Some(XranClient::parse_pubkey_hex(pk_hex)?));
+    }
+    Ok(client)
 }

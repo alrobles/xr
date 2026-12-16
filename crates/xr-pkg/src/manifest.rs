@@ -4,12 +4,44 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+/// Registry configuration in `xr.toml`: either `registry = "https://..."`
+/// or `[registry] url = "..." / trusted_pubkey = "..."`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum RegistryConfig {
+    Url(String),
+    Table {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        url: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        trusted_pubkey: Option<String>,
+    },
+}
+
+impl RegistryConfig {
+    #[must_use]
+    pub fn url(&self) -> Option<&str> {
+        match self {
+            Self::Url(u) => Some(u.as_str()),
+            Self::Table { url, .. } => url.as_deref(),
+        }
+    }
+
+    #[must_use]
+    pub fn trusted_pubkey(&self) -> Option<&str> {
+        match self {
+            Self::Url(_) => None,
+            Self::Table { trusted_pubkey, .. } => trusted_pubkey.as_deref(),
+        }
+    }
+}
+
 /// Root of an `xr.toml` project manifest.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct XrProjectManifest {
     pub project: ProjectSection,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub registry: Option<String>,
+    pub registry: Option<RegistryConfig>,
     #[serde(default)]
     pub dependencies: BTreeMap<String, DependencySpec>,
 }

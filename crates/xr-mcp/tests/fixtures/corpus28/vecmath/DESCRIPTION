@@ -1,0 +1,5 @@
+Package: vecmath
+Title: Fixture Package vecmath
+Version: 0.1.26
+Description: Self-contained corpus28 fixture for vecmath.
+License: MIT

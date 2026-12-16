@@ -1,0 +1,5 @@
+Package: optisolve
+Title: Fixture Package optisolve
+Version: 0.1.14
+Description: Self-contained corpus28 fixture for optisolve.
+License: MIT

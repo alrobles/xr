@@ -32,7 +32,7 @@
     },
     "phase": {
       "type": "string",
-      "enum": ["lex", "parse", "hir", "typecheck", "transpile", "pkg"]
+      "enum": ["lex", "parse", "hir", "typecheck", "transpile", "pkg", "runtime"]
     },
     "document_version": {
       "type": "integer",
@@ -156,7 +156,9 @@
             "NullablePropagation",
             "NaRefinementLost",
             "SearchPathFallback",
-            "SyntaxGuardViolation"
+            "SyntaxGuardViolation",
+            "PackageContractViolation",
+            "RuntimeExecutionError"
           ]
         },
         "symbol_kind": { "$ref": "#/$defs/SymbolKind" },

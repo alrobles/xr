@@ -1,0 +1,5 @@
+Package: harmonics
+Title: Fixture Package harmonics
+Version: 0.1.7
+Description: Self-contained corpus28 fixture for harmonics.
+License: MIT

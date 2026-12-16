@@ -1,0 +1,2 @@
+export(jarlcore_run)
+useDynLib(jarlcore, .registration = TRUE)

@@ -1,0 +1,2 @@
+export(geogrid_run)
+useDynLib(geogrid, .registration = TRUE)

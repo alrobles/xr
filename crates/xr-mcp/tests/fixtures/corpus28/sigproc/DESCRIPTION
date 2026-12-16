@@ -1,0 +1,5 @@
+Package: sigproc
+Title: Fixture Package sigproc
+Version: 0.1.18
+Description: Self-contained corpus28 fixture for sigproc.
+License: MIT

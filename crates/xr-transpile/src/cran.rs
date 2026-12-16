@@ -5,8 +5,8 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, bail};
 
-use crate::erasure::transpile_xr_to_r;
-use crate::native_lower::transpile_xr_with_native;
+use crate::native_emit::{render_c_fallback, render_c_shim, render_makevars, render_rust_kernels};
+use crate::native_lower::{NativeKernelSpec, transpile_xr_with_native};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CranBuildReport {
@@ -20,16 +20,9 @@ pub fn build_cran_target(input: &Path, out: Option<&Path>) -> anyhow::Result<Cra
     if input.is_file() {
         let source = fs::read_to_string(input)
             .with_context(|| format!("failed to read {}", input.display()))?;
-        let r_code = transpile_xr_to_r(&source).map_err(|errs| {
-            anyhow::anyhow!(
-                "parse errors in {}: {}",
-                input.display(),
-                errs.into_iter()
-                    .map(|e| e.message)
-                    .collect::<Vec<_>>()
-                    .join("; ")
-            )
-        })?;
+        let bundle = transpile_xr_with_native(&source)
+            .with_context(|| format!("transpile errors in {}", input.display()))?;
+        let r_code = bundle.r_source;
         let target = match out {
             Some(p) => p.to_path_buf(),
             None => input.with_extension("R"),
@@ -66,11 +59,39 @@ pub fn build_cran_target(input: &Path, out: Option<&Path>) -> anyhow::Result<Cra
         transpiled_files: 0,
         copied_files: 0,
     };
-    copy_pkg_dir(input, &output_root, &mut report)?;
+    let mut accumulated_kernels = Vec::new();
+    copy_pkg_dir(input, &output_root, &mut report, &mut accumulated_kernels)?;
+    if !accumulated_kernels.is_empty() {
+        let src_dir = output_root.join("src");
+        fs::create_dir_all(&src_dir)?;
+        fs::write(
+            src_dir.join("xr_native_kernels.rs"),
+            render_rust_kernels(&accumulated_kernels),
+        )?;
+        fs::write(
+            src_dir.join("xr_native_shim.c"),
+            render_c_shim(&accumulated_kernels),
+        )?;
+        fs::write(
+            src_dir.join("xr_native_c_fallback.c"),
+            render_c_fallback(&accumulated_kernels),
+        )?;
+        if !src_dir.join("Makevars").exists() {
+            fs::write(src_dir.join("Makevars"), render_makevars(false))?;
+        }
+        if !src_dir.join("Makevars.win").exists() {
+            fs::write(src_dir.join("Makevars.win"), render_makevars(true))?;
+        }
+    }
     Ok(report)
 }
 
-fn copy_pkg_dir(src: &Path, dst: &Path, report: &mut CranBuildReport) -> anyhow::Result<()> {
+fn copy_pkg_dir(
+    src: &Path,
+    dst: &Path,
+    report: &mut CranBuildReport,
+    accumulated_kernels: &mut Vec<NativeKernelSpec>,
+) -> anyhow::Result<()> {
     for entry in fs::read_dir(src)? {
         let entry = entry?;
         let path = entry.path();
@@ -101,7 +122,7 @@ fn copy_pkg_dir(src: &Path, dst: &Path, report: &mut CranBuildReport) -> anyhow:
         let target = dst.join(&name);
         if path.is_dir() {
             fs::create_dir_all(&target)?;
-            copy_pkg_dir(&path, &target, report)?;
+            copy_pkg_dir(&path, &target, report, accumulated_kernels)?;
             continue;
         }
 
@@ -109,23 +130,8 @@ fn copy_pkg_dir(src: &Path, dst: &Path, report: &mut CranBuildReport) -> anyhow:
             let source = fs::read_to_string(&path)?;
             let bundle = transpile_xr_with_native(&source)?;
             fs::write(target.with_extension("R"), &bundle.r_source)?;
-            if bundle.has_native
-                && let Some(pkg_root) = target.parent().and_then(|p| p.parent())
-            {
-                let src_dir = pkg_root.join("src");
-                fs::create_dir_all(&src_dir)?;
-                fs::write(
-                    src_dir.join("xr_native_kernels.rs"),
-                    &bundle.rust_kernels_rs,
-                )?;
-                fs::write(src_dir.join("xr_native_shim.c"), &bundle.c_shim_c)?;
-                fs::write(src_dir.join("xr_native_c_fallback.c"), &bundle.c_fallback_c)?;
-                if !src_dir.join("Makevars").exists() {
-                    fs::write(src_dir.join("Makevars"), &bundle.makevars)?;
-                }
-                if !src_dir.join("Makevars.win").exists() {
-                    fs::write(src_dir.join("Makevars.win"), &bundle.makevars_win)?;
-                }
+            if bundle.has_native {
+                accumulated_kernels.extend(bundle.kernels);
             }
             report.transpiled_files += 1;
         } else {

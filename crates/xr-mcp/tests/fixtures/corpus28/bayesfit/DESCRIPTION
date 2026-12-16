@@ -1,0 +1,5 @@
+Package: bayesfit
+Title: Fixture Package bayesfit
+Version: 0.1.1
+Description: Self-contained corpus28 fixture for bayesfit.
+License: MIT

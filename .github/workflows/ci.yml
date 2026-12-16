@@ -27,14 +27,26 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy, rustfmt
+          targets: ${{ matrix.os == 'windows-latest' && 'x86_64-pc-windows-gnu' || '' }}
 
       - uses: Swatinem/rust-cache@v2
+
+      - name: Format check (cargo fmt --all -- --check)
+        run: cargo fmt --all -- --check
 
       - name: Clippy (--all-targets -D warnings)
         run: cargo clippy --workspace --all-targets -- -D warnings
 
       - name: Test workspace (incl. fuzz_no_panic)
         run: cargo test --workspace
+
+      - name: Upload G-E5 benchmark artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: g_e5_bench_artifact-${{ matrix.os }}
+          path: target/g_e5_bench_artifact.json
+          if-no-files-found: warn
 
       - name: Install cargo-deny
         uses: taiki-e/install-action@cargo-deny
@@ -119,6 +131,8 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw "xr run --daemon failed for $($kv.Key)" }
             $svgTxt = Get-Content $svg -Raw
             if (-not $svgTxt.Contains("<svg")) { throw "Missing <svg in $svg" }
+            if ($svgTxt.Contains("pdf-fallback")) { throw "Unexpected pdf-fallback in $svg" }
+            if (-not ($svgTxt.Contains("<path") -or $svgTxt.Contains("<polyline") -or $svgTxt.Contains("<circle"))) { throw "Missing vector primitives in $svg" }
             Write-Host "WIN_NONADMIN $($kv.Key): first_attempt=OK time_to_first_plot_ms=$($sw.ElapsedMilliseconds)"
             $ok++
           }

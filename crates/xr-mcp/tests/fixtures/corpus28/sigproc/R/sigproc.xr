@@ -1,0 +1,8 @@
+sigproc_run <- function(x: Numeric): Numeric {
+  if (length(x) > 0L) { out <- x + 1 } else { out <- 0 }
+  out
+}
+
+sigproc_c_step <- function(x: Numeric): Numeric {
+  .Call(C_sigproc_step, x)
+}

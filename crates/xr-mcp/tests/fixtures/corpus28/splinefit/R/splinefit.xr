@@ -1,0 +1,12 @@
+splinefit_run <- function(x: Numeric): Numeric {
+  if (length(x) > 0L) { out <- x + 1 } else { out <- 0 }
+  out
+}
+
+print.splinefit_res <- function(x, ...) {
+  x
+}
+
+splinefit_data_ref <- function() {
+  splinefit_tbl
+}

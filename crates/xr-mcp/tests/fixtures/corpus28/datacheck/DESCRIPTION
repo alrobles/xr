@@ -1,0 +1,5 @@
+Package: datacheck
+Title: Fixture Package datacheck
+Version: 0.1.3
+Description: Self-contained corpus28 fixture for datacheck.
+License: MIT

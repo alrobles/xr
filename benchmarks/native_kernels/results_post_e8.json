@@ -1,0 +1,24 @@
+{
+  "backend_kind": "local-rustc",
+  "os": "linux",
+  "arch": "x86_64",
+  "paired_n300k": {"med_ifelse_ms":9.8811,"med_vec_ms":9.3343,"med_nat_ms":5.5585,"gmean_speedup":1.6171,"ci95_low":1.4642,"ci95_high":1.7861,"wilcox_p":2.974983e-05},
+  "kernels": [
+    {"kernel":"habitat_suitability","n":10000,"r_median_ms":0.8717,"native_median_ms":0.1447,"median_speedup":6.0231},
+    {"kernel":"logistic_growth","n":10000,"r_median_ms":0.0317,"native_median_ms":0.0207,"median_speedup":1.5287},
+    {"kernel":"ricker_map","n":10000,"r_median_ms":0.0610,"native_median_ms":0.0720,"median_speedup":0.8477},
+    {"kernel":"michaelis_menten","n":10000,"r_median_ms":0.0312,"native_median_ms":0.0207,"median_speedup":1.5057},
+    {"kernel":"gaussian_kernel","n":10000,"r_median_ms":0.6914,"native_median_ms":0.0732,"median_speedup":9.4463},
+    {"kernel":"habitat_suitability","n":100000,"r_median_ms":8.5199,"native_median_ms":1.3845,"median_speedup":6.1538},
+    {"kernel":"logistic_growth","n":100000,"r_median_ms":0.6721,"native_median_ms":0.3438,"median_speedup":1.9549},
+    {"kernel":"ricker_map","n":100000,"r_median_ms":0.8891,"native_median_ms":0.8311,"median_speedup":1.0697},
+    {"kernel":"michaelis_menten","n":100000,"r_median_ms":0.6990,"native_median_ms":0.3486,"median_speedup":2.0055},
+    {"kernel":"gaussian_kernel","n":100000,"r_median_ms":7.2014,"native_median_ms":0.8805,"median_speedup":8.1790},
+    {"kernel":"habitat_suitability","n":300000,"r_median_ms":26.2237,"native_median_ms":4.8251,"median_speedup":5.4348},
+    {"kernel":"logistic_growth","n":300000,"r_median_ms":2.2223,"native_median_ms":1.0056,"median_speedup":2.2098},
+    {"kernel":"ricker_map","n":300000,"r_median_ms":2.6691,"native_median_ms":2.5303,"median_speedup":1.0548},
+    {"kernel":"michaelis_menten","n":300000,"r_median_ms":2.0566,"native_median_ms":0.9909,"median_speedup":2.0756},
+    {"kernel":"gaussian_kernel","n":300000,"r_median_ms":21.3125,"native_median_ms":2.7590,"median_speedup":7.7248}
+  ]
+}
+

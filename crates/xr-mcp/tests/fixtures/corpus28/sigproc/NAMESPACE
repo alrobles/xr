@@ -1,0 +1,2 @@
+export(sigproc_run)
+useDynLib(sigproc, .registration = TRUE)

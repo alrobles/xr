@@ -1,0 +1,5 @@
+Package: iteropt
+Title: Fixture Package iteropt
+Version: 0.1.8
+Description: Self-contained corpus28 fixture for iteropt.
+License: MIT

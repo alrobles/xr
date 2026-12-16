@@ -1,0 +1,5 @@
+Package: treewalk
+Title: Fixture Package treewalk
+Version: 0.1.24
+Description: Self-contained corpus28 fixture for treewalk.
+License: MIT

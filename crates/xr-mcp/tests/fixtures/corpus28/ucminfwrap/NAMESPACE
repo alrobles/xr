@@ -1,0 +1,2 @@
+export(ucminfwrap_run)
+S3method(print, ucminfwrap_res)

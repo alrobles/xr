@@ -1,0 +1,2 @@
+export(datacheck_run)
+useDynLib(datacheck, .registration = TRUE)

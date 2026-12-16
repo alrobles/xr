@@ -1,0 +1,5 @@
+Package: jarlcore
+Title: Fixture Package jarlcore
+Version: 0.1.9
+Description: Self-contained corpus28 fixture for jarlcore.
+License: MIT

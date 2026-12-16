@@ -2,7 +2,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-VERSION="0.1.0"
+VERSION="$(grep -m1 '^version = ' "$ROOT/Cargo.toml" | sed -E 's/version = "(.*)"/\1/')"
 TARGET="x86_64-unknown-linux-gnu"
 PKG_NAME="xr-v${VERSION}-${TARGET}"
 EPOCH="${SOURCE_DATE_EPOCH:-1735689600}"

@@ -1,0 +1,5 @@
+Package: cartotools
+Title: Fixture Package cartotools
+Version: 0.1.2
+Description: Self-contained corpus28 fixture for cartotools.
+License: MIT

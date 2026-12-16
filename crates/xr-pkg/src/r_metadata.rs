@@ -214,10 +214,10 @@ impl NamespaceFile {
                         line: line_no,
                     });
                 }
-            } else if let Some(inner) = strip_call(s, "useDynLib") {
-                if let Some(parsed_udl) = parse_use_dyn_lib(inner, line_no) {
-                    ns.use_dyn_libs.push(parsed_udl);
-                }
+            } else if let Some(inner) = strip_call(s, "useDynLib")
+                && let Some(parsed_udl) = parse_use_dyn_lib(inner, line_no)
+            {
+                ns.use_dyn_libs.push(parsed_udl);
             }
         }
         Ok(ns)

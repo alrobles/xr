@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use anyhow::{Context, bail};
+use ed25519_dalek::{Signature, VerifyingKey};
 use flate2::Compression;
 use flate2::write::GzEncoder;
 use serde::{Deserialize, Serialize};
@@ -50,6 +51,14 @@ pub struct RegistryPackageVersion {
     pub stub_path: Option<String>,
     #[serde(default)]
     pub size_bytes: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub audit_sha256: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub signing_payload: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub signer_pubkey_hex: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub signature_hex: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -112,6 +121,7 @@ pub fn default_cas_dir(project_root: &Path) -> PathBuf {
 
 pub struct XranClient {
     pub base_url: String,
+    pub trusted_pubkey: Option<[u8; 32]>,
 }
 
 impl XranClient {
@@ -123,7 +133,106 @@ impl XranClient {
                 || trimmed.starts_with("file://"),
             "registry URL must start with http://, https://, or file:// (got `{trimmed}`)"
         );
-        Ok(Self { base_url: trimmed })
+        let trusted_pubkey = std::env::var("XRAN_TRUSTED_PUBKEY_HEX")
+            .ok()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .map(|hex_str| Self::parse_pubkey_hex(&hex_str))
+            .transpose()?;
+        Ok(Self {
+            base_url: trimmed,
+            trusted_pubkey,
+        })
+    }
+
+    #[must_use]
+    pub fn with_trusted_pubkey(mut self, pubkey: Option<[u8; 32]>) -> Self {
+        self.trusted_pubkey = pubkey;
+        self
+    }
+
+    pub fn parse_pubkey_hex(hex_str: &str) -> anyhow::Result<[u8; 32]> {
+        let trimmed = hex_str.trim();
+        anyhow::ensure!(
+            trimmed.len() == 64 && trimmed.bytes().all(|b| b.is_ascii_hexdigit()),
+            "trusted Ed25519 pubkey must be 64 hex chars (got len {})",
+            trimmed.len()
+        );
+        let bytes = hex::decode(trimmed)?;
+        let mut arr = [0u8; 32];
+        arr.copy_from_slice(&bytes);
+        Ok(arr)
+    }
+
+    pub fn verify_package_signature(&self, pkg: &RegistryPackageVersion) -> anyhow::Result<()> {
+        if self.trusted_pubkey.is_some() && pkg.signature_hex.is_none() {
+            bail!(
+                "package {} {} is unsigned, but a trusted Ed25519 pubkey is required",
+                pkg.name,
+                pkg.version
+            );
+        }
+        let Some(sig_hex) = &pkg.signature_hex else {
+            return Ok(());
+        };
+        let pk_hex = pkg.signer_pubkey_hex.as_deref().with_context(|| {
+            format!(
+                "package {} {} has signature_hex without signer_pubkey_hex",
+                pkg.name, pkg.version
+            )
+        })?;
+        let pk_bytes = Self::parse_pubkey_hex(pk_hex)?;
+        if let Some(trusted) = self.trusted_pubkey
+            && pk_bytes != trusted
+        {
+            bail!(
+                "package {} {} signer pubkey {pk_hex} does not match trusted pubkey",
+                pkg.name,
+                pkg.version
+            );
+        }
+        anyhow::ensure!(
+            sig_hex.len() == 128 && sig_hex.bytes().all(|b| b.is_ascii_hexdigit()),
+            "package {} {} invalid Ed25519 signature hex length",
+            pkg.name,
+            pkg.version
+        );
+        let sig_bytes = hex::decode(sig_hex)?;
+        let mut sig_arr = [0u8; 64];
+        sig_arr.copy_from_slice(&sig_bytes);
+        let vk = VerifyingKey::from_bytes(&pk_bytes).map_err(|e| {
+            anyhow::anyhow!(
+                "package {} {} invalid Ed25519 pubkey: {e}",
+                pkg.name,
+                pkg.version
+            )
+        })?;
+        let sig = Signature::from_bytes(&sig_arr);
+        let canonical_payload = format!(
+            "xran-ed25519-v1:{}:{}:{}:{}:{}",
+            pkg.name,
+            pkg.version,
+            pkg.tarball_sha256,
+            pkg.tree_sha256,
+            pkg.audit_sha256.as_deref().unwrap_or("")
+        );
+        if let Some(declared_payload) = &pkg.signing_payload {
+            anyhow::ensure!(
+                declared_payload == &canonical_payload,
+                "package {} {} signing_payload mismatch",
+                pkg.name,
+                pkg.version
+            );
+        }
+        vk.verify_strict(canonical_payload.as_bytes(), &sig)
+            .map_err(|e| {
+                anyhow::anyhow!(
+                    "package {} {} Ed25519 signature verification failed: {e}",
+                    pkg.name,
+                    pkg.version
+                )
+            })?;
+        Ok(())
     }
 
     pub fn fetch_index(&self) -> anyhow::Result<RegistryIndex> {
@@ -141,7 +250,18 @@ impl XranClient {
         cas: &CasStore,
         pkg: &RegistryPackageVersion,
     ) -> anyhow::Result<()> {
-        if cas.verify_entry(&pkg.tarball_sha256).is_ok() {
+        self.verify_package_signature(pkg)?;
+        if let Ok(ver) = cas.verify_entry(&pkg.tarball_sha256) {
+            if !pkg.tree_sha256.is_empty() {
+                anyhow::ensure!(
+                    ver.tree_sha256 == pkg.tree_sha256,
+                    "CAS tree_sha256 mismatch for {} {}: expected {}, got {}",
+                    pkg.name,
+                    pkg.version,
+                    pkg.tree_sha256,
+                    ver.tree_sha256
+                );
+            }
             return Ok(());
         }
         let tmp = tempfile::tempdir()?;
@@ -170,8 +290,53 @@ impl XranClient {
         );
         fs::write(&tarball_file, &bytes)?;
 
-        let _ = cas.ingest_tarball_file(&pkg.name, &pkg.version, &tarball_file, "noarch")?;
+        let cas_entry =
+            cas.ingest_tarball_file(&pkg.name, &pkg.version, &tarball_file, "noarch")?;
+        if !pkg.tree_sha256.is_empty() {
+            anyhow::ensure!(
+                cas_entry.tree_sha256 == pkg.tree_sha256,
+                "tree_sha256 mismatch for {} {}: expected {}, got {}",
+                pkg.name,
+                pkg.version,
+                pkg.tree_sha256,
+                cas_entry.tree_sha256
+            );
+        }
         Ok(())
+    }
+
+    pub fn submit_tarball_bytes(
+        &self,
+        tarball_bytes: &[u8],
+        token_env: &str,
+    ) -> anyhow::Result<serde_json::Value> {
+        if self.base_url.starts_with("file://") {
+            bail!("`xr submit` requires an http:// or https:// XRAN registry URL");
+        }
+        let token = std::env::var(token_env)
+            .ok()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .with_context(|| format!("missing submit token in env var `{token_env}`"))?;
+
+        let url = format!("{}/api/v1/submissions", self.base_url);
+        let resp = match http_agent()
+            .post(&url)
+            .set("Authorization", &format!("Bearer {token}"))
+            .set("Content-Type", "application/gzip")
+            .send_bytes(tarball_bytes)
+        {
+            Ok(r) => r,
+            Err(ureq::Error::Status(code, r)) => {
+                let err_body = r.into_string().unwrap_or_default();
+                bail!("submission failed (HTTP {code}): {}", err_body.trim());
+            }
+            Err(ureq::Error::Transport(t)) => {
+                bail!("submission transport failed: {t}");
+            }
+        };
+        let body = read_bounded_response(resp)?;
+        Ok(serde_json::from_slice(&body)?)
     }
 
     pub fn publish_tarball_bytes(
@@ -397,6 +562,10 @@ mod tests {
             tarball_path: "pkg.tar.gz".to_string(),
             stub_path: None,
             size_bytes: 16,
+            audit_sha256: None,
+            signing_payload: None,
+            signer_pubkey_hex: None,
+            signature_hex: None,
         };
 
         let err = client.download_into_cas(&cas, &pkg).unwrap_err();

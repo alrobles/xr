@@ -1,0 +1,2 @@
+export(splinefit_run)
+S3method(print, splinefit_res)

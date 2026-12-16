@@ -1,0 +1,5 @@
+Package: geogrid
+Title: Fixture Package geogrid
+Version: 0.1.6
+Description: Self-contained corpus28 fixture for geogrid.
+License: MIT

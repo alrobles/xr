@@ -1,0 +1,5 @@
+Package: spatialr
+Title: Fixture Package spatialr
+Version: 0.1.19
+Description: Self-contained corpus28 fixture for spatialr.
+License: MIT

@@ -31,6 +31,7 @@ pub enum CompilerPhase {
     Typecheck,
     Transpile,
     Pkg,
+    Runtime,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -109,6 +110,7 @@ pub enum FactType {
     SearchPathFallback,
     SyntaxGuardViolation,
     PackageContractViolation,
+    RuntimeExecutionError,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -353,6 +355,12 @@ const EXPLAIN_TEMPLATES: &[ExplainTemplate] = &[
         remediation: "Check the package name and symbol spelling, or regenerate stubs with 'xr-stubgen'.",
     },
     ExplainTemplate {
+        code: "XR0307",
+        title: "Variable may be uninitialized on some control-flow paths",
+        summary: "Symbol '{symbol}' is assigned only on a conditional or 0-trip loop path and may be uninitialized when read.",
+        remediation: "Initialize '{symbol}' before the conditional/loop or assign it on all branches.",
+    },
+    ExplainTemplate {
         code: "XR0401",
         title: "Use is.na(x) instead of == NA (lint:equals_na)",
         summary: "Comparing with '== NA' or '!= NA' evaluates to NA in R instead of a logical vector.",
@@ -377,7 +385,7 @@ const EXPLAIN_TEMPLATES: &[ExplainTemplate] = &[
         remediation: "Replace 'T' with 'TRUE' and 'F' with 'FALSE'.",
     },
     ExplainTemplate {
-        code: "XR0405",
+        code: "XR0410",
         title: "Use seq_len()/seq_along() instead of 1:length() (lint:seq_length)",
         summary: "'1:length(x)' or '1:nrow(x)' loops backwards from 1 to 0 when the object is empty.",
         remediation: "Use 'seq_along(x)', 'seq_len(nrow(x))', or 'seq_len(ncol(x))'.",
@@ -441,6 +449,12 @@ const EXPLAIN_TEMPLATES: &[ExplainTemplate] = &[
         title: "Native .Call() C ABI or NAMESPACE registration mismatch",
         summary: "Native .Call('{symbol}') disagrees with src/ R_CallMethodDef[] (expected {expected} arg(s), found {found}) or lacks useDynLib() in NAMESPACE.",
         remediation: "Match the exact registered C symbol name and SEXP arity in src/init.c and declare useDynLib(<pkg>, .registration = TRUE) in NAMESPACE.",
+    },
+    ExplainTemplate {
+        code: "XR0601",
+        title: "R runtime execution error",
+        summary: "Executing the transpiled R code raised a runtime error.",
+        remediation: "Inspect the error message, stack srcref line/column, and partial stdout to fix the runtime failure.",
     },
 ];
 

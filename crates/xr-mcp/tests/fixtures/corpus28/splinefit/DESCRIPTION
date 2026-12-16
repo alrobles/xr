@@ -1,0 +1,5 @@
+Package: splinefit
+Title: Fixture Package splinefit
+Version: 0.1.20
+Description: Self-contained corpus28 fixture for splinefit.
+License: MIT

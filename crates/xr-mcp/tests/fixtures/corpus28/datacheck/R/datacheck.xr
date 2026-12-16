@@ -1,0 +1,8 @@
+datacheck_run <- function(x: Numeric): Numeric {
+  repeat { acc <- x * 2; break }
+  acc
+}
+
+datacheck_c_step <- function(x: Numeric): Numeric {
+  .Call(C_datacheck_step, x)
+}

@@ -1,0 +1,5 @@
+Package: statdist
+Title: Fixture Package statdist
+Version: 0.1.21
+Description: Self-contained corpus28 fixture for statdist.
+License: MIT

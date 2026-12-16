@@ -1,0 +1,2 @@
+export(matrixops_run)
+useDynLib(matrixops, .registration = TRUE)

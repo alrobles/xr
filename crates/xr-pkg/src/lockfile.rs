@@ -5,6 +5,7 @@
 
 use std::collections::BTreeSet;
 
+use ed25519_dalek::{Signature, VerifyingKey};
 use serde::{Deserialize, Serialize};
 
 pub const LOCK_VERSION: u32 = 1;
@@ -28,6 +29,12 @@ pub struct LockedPackage {
     pub d_xr_sha256: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tree_sha256: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub audit_sha256: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub signer_pubkey: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ed25519_signature: Option<String>,
 }
 
 impl XrLockfile {
@@ -87,6 +94,14 @@ impl XrLockfile {
                     pkg.name
                 );
             }
+            if let Some(audit) = &pkg.audit_sha256 {
+                anyhow::ensure!(
+                    is_sha256_hex(audit),
+                    "locked package `{}` has invalid audit_sha256",
+                    pkg.name
+                );
+            }
+            verify_locked_pkg_signature(pkg)?;
             anyhow::ensure!(
                 names.insert(pkg.name.as_str()),
                 "duplicate locked package `{}`",
@@ -116,4 +131,53 @@ fn is_sha256_hex(value: &str) -> bool {
         && value
             .bytes()
             .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+fn verify_locked_pkg_signature(pkg: &LockedPackage) -> anyhow::Result<()> {
+    match (&pkg.signer_pubkey, &pkg.ed25519_signature) {
+        (None, None) => Ok(()),
+        (Some(_), None) | (None, Some(_)) => anyhow::bail!(
+            "locked package `{}` has incomplete Ed25519 signature metadata",
+            pkg.name
+        ),
+        (Some(pk_hex), Some(sig_hex)) => {
+            let pk_bytes = decode_hex_array::<32>(pk_hex, "signer_pubkey", &pkg.name)?;
+            let sig_bytes = decode_hex_array::<64>(sig_hex, "ed25519_signature", &pkg.name)?;
+            let vk = VerifyingKey::from_bytes(&pk_bytes).map_err(|e| {
+                anyhow::anyhow!("locked package `{}` invalid Ed25519 pubkey: {e}", pkg.name)
+            })?;
+            let sig = Signature::from_bytes(&sig_bytes);
+            let payload = format!(
+                "xran-ed25519-v1:{}:{}:{}:{}:{}",
+                pkg.name,
+                pkg.version,
+                pkg.source_tarball_sha256,
+                pkg.tree_sha256.as_deref().unwrap_or(""),
+                pkg.audit_sha256.as_deref().unwrap_or("")
+            );
+            vk.verify_strict(payload.as_bytes(), &sig).map_err(|e| {
+                anyhow::anyhow!(
+                    "locked package `{}` Ed25519 signature verification failed: {e}",
+                    pkg.name
+                )
+            })?;
+            Ok(())
+        }
+    }
+}
+
+fn decode_hex_array<const N: usize>(
+    hex_str: &str,
+    field: &str,
+    pkg_name: &str,
+) -> anyhow::Result<[u8; N]> {
+    anyhow::ensure!(
+        hex_str.len() == N * 2 && hex_str.bytes().all(|b| b.is_ascii_hexdigit()),
+        "locked package `{pkg_name}` has invalid {field} hex length (expected {} hex chars)",
+        N * 2
+    );
+    let bytes = hex::decode(hex_str)?;
+    let mut arr = [0u8; N];
+    arr.copy_from_slice(&bytes);
+    Ok(arr)
 }

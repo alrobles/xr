@@ -1,0 +1,5 @@
+Package: wavetools
+Title: Fixture Package wavetools
+Version: 0.1.27
+Description: Self-contained corpus28 fixture for wavetools.
+License: MIT

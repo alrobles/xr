@@ -1,0 +1,5 @@
+Package: structdf
+Title: Fixture Package structdf
+Version: 0.1.22
+Description: Self-contained corpus28 fixture for structdf.
+License: MIT

@@ -1,0 +1,5 @@
+Package: linprogx
+Title: Fixture Package linprogx
+Version: 0.1.11
+Description: Self-contained corpus28 fixture for linprogx.
+License: MIT

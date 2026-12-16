@@ -11,4 +11,6 @@ pub use erasure::{
     collect_erasable_token_ranges, erase_spans_preserving_columns, transpile_xr_to_r,
 };
 pub use fmt::format_xr_source;
-pub use native_lower::{NativeBundleOutput, transpile_xr_with_native};
+pub use native_lower::{
+    NativeBundleOutput, transpile_xr_with_native, transpile_xr_with_native_named,
+};

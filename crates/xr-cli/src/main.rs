@@ -67,14 +67,18 @@ enum Commands {
         input: PathBuf,
         #[arg(long)]
         out: Option<PathBuf>,
+        #[arg(long, value_enum, default_value_t = OutputFormat::Human)]
+        format: OutputFormat,
     },
     /// Validate a canonical xr.lock lockfile
     LockVerify {
         #[arg(default_value = "xr.lock")]
         lockfile: PathBuf,
     },
-    /// Start the xr MCP/LSP server
+    /// Start the xr MCP server
     Mcp,
+    /// Start the Content-Length-framed xr LSP server over stdio
+    Lsp,
     /// Launch the interactive xr interpreter (REPL)
     Repl,
     /// Run static lintr/jarl checks and alignment verification (optionally --fix)
@@ -82,6 +86,8 @@ enum Commands {
         file: PathBuf,
         #[arg(long)]
         fix: bool,
+        #[arg(long, value_enum, default_value_t = OutputFormat::Human)]
+        format: OutputFormat,
     },
     /// Generate .d.xr type stubs from installed CRAN packages (0% libR)
     Stubgen {
@@ -186,6 +192,8 @@ enum Commands {
         no_native: bool,
         #[arg(long)]
         plot_out: Option<PathBuf>,
+        #[arg(long, value_enum, default_value_t = OutputFormat::Human)]
+        format: OutputFormat,
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
         args: Vec<String>,
     },
@@ -326,18 +334,52 @@ fn run() -> anyhow::Result<ExitCode> {
                 Ok(ExitCode::SUCCESS)
             }
         }
-        Commands::Build { cran, input, out } => {
+        Commands::Build {
+            cran,
+            input,
+            out,
+            format,
+        } => {
             if !cran {
                 bail!("currently only `xr build --cran` is supported in Sprint 1");
             }
-            let report = build_cran_target(&input, out.as_deref())?;
-            println!(
-                "CRAN build ready at {} ({} .xr transpiled, {} files copied)",
-                report.output_root.display(),
-                report.transpiled_files,
-                report.copied_files
-            );
-            Ok(ExitCode::SUCCESS)
+            match build_cran_target(&input, out.as_deref()) {
+                Ok(report) => {
+                    match format {
+                        OutputFormat::Human => println!(
+                            "CRAN build ready at {} ({} .xr transpiled, {} files copied)",
+                            report.output_root.display(),
+                            report.transpiled_files,
+                            report.copied_files
+                        ),
+                        OutputFormat::AgentJson => {
+                            let payload = serde_json::json!({
+                                "status": "ok",
+                                "output_root": report.output_root.display().to_string(),
+                                "transpiled_files": report.transpiled_files,
+                                "copied_files": report.copied_files,
+                                "diagnostics": [],
+                            });
+                            println!("{}", serde_json::to_string_pretty(&payload)?);
+                        }
+                    }
+                    Ok(ExitCode::SUCCESS)
+                }
+                Err(err) if matches!(format, OutputFormat::AgentJson) => {
+                    let diag = pkg_cmd::make_runtime_diagnostic(
+                        &input.to_string_lossy(),
+                        "XR0501",
+                        xr_diagnostic::CompilerPhase::Transpile,
+                        xr_diagnostic::FactType::PackageContractViolation,
+                        &format!("{err:#}"),
+                        1,
+                        1,
+                    );
+                    println!("{}", serde_json::to_string_pretty(&[diag])?);
+                    Ok(ExitCode::from(1))
+                }
+                Err(err) => Err(err),
+            }
         }
         Commands::LockVerify { lockfile } => {
             let raw = fs::read_to_string(&lockfile)
@@ -355,8 +397,12 @@ fn run() -> anyhow::Result<ExitCode> {
             xr_mcp::server::run_stdio_mcp_server()?;
             Ok(ExitCode::SUCCESS)
         }
+        Commands::Lsp => {
+            xr_mcp::lsp::run_stdio_lsp_server()?;
+            Ok(ExitCode::SUCCESS)
+        }
         Commands::Repl => repl::run_interactive_repl(),
-        Commands::Lint { file, fix } => run_lint_command(&file, fix),
+        Commands::Lint { file, fix, format } => run_lint_command(&file, fix, format),
         Commands::Stubgen {
             top50,
             packages,
@@ -440,6 +486,7 @@ fn run() -> anyhow::Result<ExitCode> {
             daemon_stop,
             no_native,
             plot_out,
+            format,
             args,
         } => {
             if daemon_stop {
@@ -454,6 +501,7 @@ fn run() -> anyhow::Result<ExitCode> {
                 daemon,
                 no_native,
                 plot_out.as_deref(),
+                matches!(format, OutputFormat::AgentJson),
                 &args,
             )
         }
@@ -465,7 +513,7 @@ fn run() -> anyhow::Result<ExitCode> {
     }
 }
 
-fn run_lint_command(file: &PathBuf, fix: bool) -> anyhow::Result<ExitCode> {
+fn run_lint_command(file: &PathBuf, fix: bool, format: OutputFormat) -> anyhow::Result<ExitCode> {
     let mut source =
         fs::read_to_string(file).with_context(|| format!("failed to read {}", file.display()))?;
     if fix {
@@ -477,14 +525,21 @@ fn run_lint_command(file: &PathBuf, fix: bool) -> anyhow::Result<ExitCode> {
     let (diags, _) = check_source_in_project(file, &source, 1);
     let formatted = format_xr_source(&source)?;
     let needs_fmt = formatted != source;
-    for d in &diags {
-        println!("{}", render_human(d, &source));
-    }
-    if needs_fmt {
-        eprintln!(
-            "{}: formatting/alignment differs from `xr fmt`",
-            file.display()
-        );
+    match format {
+        OutputFormat::Human => {
+            for d in &diags {
+                println!("{}", render_human(d, &source));
+            }
+            if needs_fmt {
+                eprintln!(
+                    "{}: formatting/alignment differs from `xr fmt`",
+                    file.display()
+                );
+            }
+        }
+        OutputFormat::AgentJson => {
+            println!("{}", serde_json::to_string_pretty(&diags)?);
+        }
     }
     let has_issues = diags
         .iter()
@@ -493,7 +548,9 @@ fn run_lint_command(file: &PathBuf, fix: bool) -> anyhow::Result<ExitCode> {
     if has_issues {
         Ok(ExitCode::from(1))
     } else {
-        println!("xr lint OK: {} (0 issues, aligned)", file.display());
+        if matches!(format, OutputFormat::Human) {
+            println!("xr lint OK: {} (0 issues, aligned)", file.display());
+        }
         Ok(ExitCode::SUCCESS)
     }
 }

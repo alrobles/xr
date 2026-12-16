@@ -45,6 +45,13 @@ enum TargetLang {
 }
 
 pub fn transpile_xr_with_native(source: &str) -> anyhow::Result<NativeBundleOutput> {
+    transpile_xr_with_native_named(source, "<input.xr>")
+}
+
+pub fn transpile_xr_with_native_named(
+    source: &str,
+    source_name: &str,
+) -> anyhow::Result<NativeBundleOutput> {
     let parsed = parse(source, RParserOptions::default());
     if parsed.has_errors() {
         let errs = xr_syntax::collect_parse_errors(&parsed)
@@ -55,9 +62,10 @@ pub fn transpile_xr_with_native(source: &str) -> anyhow::Result<NativeBundleOutp
         anyhow::bail!("parse errors: {errs}");
     }
 
+    let safe_name = source_name.replace('\\', "/").replace('"', "\\\"");
     let prog = lower_program(&parsed.syntax());
     if prog.native_fns.is_empty() {
-        let r_source = transpile_xr_to_r(source).map_err(|errs| {
+        let r_body = transpile_xr_to_r(source).map_err(|errs| {
             anyhow::anyhow!(
                 "transpile errors: {}",
                 errs.into_iter()
@@ -68,7 +76,7 @@ pub fn transpile_xr_with_native(source: &str) -> anyhow::Result<NativeBundleOutp
         })?;
         return Ok(NativeBundleOutput {
             has_native: false,
-            r_source,
+            r_source: format!("#line 1 \"{safe_name}\"\n{r_body}"),
             ..Default::default()
         });
     }
@@ -88,10 +96,12 @@ pub fn transpile_xr_with_native(source: &str) -> anyhow::Result<NativeBundleOutp
     ordered.sort_by_key(|a| std::cmp::Reverse(a.span_start));
     for k in &ordered {
         let wrapper = render_r_wrapper(k);
-        patched_source.replace_range(k.span_start..k.span_end, &wrapper);
+        let next_line = source[..k.span_end].bytes().filter(|&b| b == b'\n').count() + 1;
+        let replacement = format!("{wrapper}\n#line {next_line} \"{safe_name}\"\n");
+        patched_source.replace_range(k.span_start..k.span_end, &replacement);
     }
 
-    let r_source = transpile_xr_to_r(&patched_source).map_err(|errs| {
+    let r_body = transpile_xr_to_r(&patched_source).map_err(|errs| {
         anyhow::anyhow!(
             "transpile errors after @native lowering: {} | SOURCE:\n{}",
             errs.into_iter()
@@ -101,6 +111,7 @@ pub fn transpile_xr_with_native(source: &str) -> anyhow::Result<NativeBundleOutp
             patched_source
         )
     })?;
+    let r_source = format!("#line 1 \"{safe_name}\"\n{r_body}");
 
     Ok(NativeBundleOutput {
         has_native: !kernels.is_empty(),
@@ -333,6 +344,17 @@ fn lower_stmt_target(
             lhs,
             rhs,
         } if matches!(&prog.expr(*lhs).kind, HirExprKind::Subset { .. }) => {
+            if matches!(lang, TargetLang::Rust)
+                && let HirExprKind::Subset { base, args, .. } = &prog.expr(*lhs).kind
+                && let HirExprKind::Ident(name) = &prog.expr(*base).kind
+                && let Some(idx_id) = args.first()
+            {
+                let idx = lower_expr_target(prog, source, *idx_id, lang, vec_set);
+                let rhs_str = lower_expr_target(prog, source, *rhs, lang, vec_set);
+                return format!(
+                    "    {{\n        let idx0 = (({idx}) as usize).saturating_sub(1);\n        if idx0 >= {name}_out.len() {{ return -2; }}\n        {name}_out[idx0] = ({rhs_str}) as f64;\n    }}\n"
+                );
+            }
             let lhs_str = lower_subset_lhs(prog, source, *lhs, lang);
             let rhs_str = lower_expr_target(prog, source, *rhs, lang, vec_set);
             match lang {
@@ -648,7 +670,9 @@ fn lower_expr_target(
             {
                 let idx = lower_expr_target(prog, source, *idx_id, lang, _vec_set);
                 return match lang {
-                    TargetLang::Rust => format!("{name}_in[(({idx}) as usize).saturating_sub(1)]"),
+                    TargetLang::Rust => format!(
+                        "{{ let idx0 = (({idx}) as usize).saturating_sub(1); if idx0 >= {name}_in.len() {{ return -2; }} {name}_in[idx0] }}"
+                    ),
                     TargetLang::C99 => format!("{name}_in[(size_t)({idx}) - 1]"),
                     TargetLang::RFallback => format!("{name}[{idx}]"),
                 };

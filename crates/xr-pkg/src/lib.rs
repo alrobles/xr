@@ -17,7 +17,7 @@ pub use library::{
     materialize_offline_library,
 };
 pub use lockfile::{LockedPackage, XrLockfile};
-pub use manifest::{DependencySpec, ProjectSection, XrProjectManifest};
+pub use manifest::{DependencySpec, ProjectSection, RegistryConfig, XrProjectManifest};
 pub use porter::{PortReport, port_r_package};
 pub use r_install::{RLibCompileReport, compile_materialized_r_library};
 pub use r_metadata::{

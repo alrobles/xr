@@ -1,0 +1,5 @@
+Package: quantregx
+Title: Fixture Package quantregx
+Version: 0.1.16
+Description: Self-contained corpus28 fixture for quantregx.
+License: MIT

@@ -1,0 +1,5 @@
+Package: randwalk
+Title: Fixture Package randwalk
+Version: 0.1.17
+Description: Self-contained corpus28 fixture for randwalk.
+License: MIT

@@ -2,6 +2,7 @@
 
 pub mod ffi_c_abi;
 pub mod lib_stubs;
+pub mod lsp;
 pub mod pkg_check;
 pub mod server;
 

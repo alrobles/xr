@@ -166,7 +166,7 @@ fn check_binary_lints(
                 let replacement = format!("seq_along({arg})");
                 let span = index.span_for_range(file, node.text_trimmed_range());
                 diags.push(make_lint(
-                    "XR0405",
+                    "XR0410",
                     format!(
                         "Use '{replacement}' instead of '{lhs_txt}:length(...)' (lint:seq_length)"
                     ),
@@ -181,7 +181,7 @@ fn check_binary_lints(
                 let replacement = format!("seq_len(nrow({arg}))");
                 let span = index.span_for_range(file, node.text_trimmed_range());
                 diags.push(make_lint(
-                    "XR0405",
+                    "XR0410",
                     format!(
                         "Use '{replacement}' instead of '{lhs_txt}:nrow(...)' (lint:seq_length)"
                     ),
@@ -196,7 +196,7 @@ fn check_binary_lints(
                 let replacement = format!("seq_len(ncol({arg}))");
                 let span = index.span_for_range(file, node.text_trimmed_range());
                 diags.push(make_lint(
-                    "XR0405",
+                    "XR0410",
                     format!(
                         "Use '{replacement}' instead of '{lhs_txt}:ncol(...)' (lint:seq_length)"
                     ),

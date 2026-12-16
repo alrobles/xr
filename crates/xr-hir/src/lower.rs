@@ -26,10 +26,10 @@ fn lower_stmt_list(prog: &mut HirProgram, list_node: &RSyntaxNode) -> Vec<HirStm
     let mut out = Vec::new();
     let mut pending_native: Option<TextRange> = None;
     for child in list_node.children() {
-        if let Some(r) = leading_native_comment_range(&child) {
-            if let Some(prev) = pending_native.replace(r) {
-                prog.misplaced_native_attrs.push(prev);
-            }
+        if let Some(r) = leading_native_comment_range(&child)
+            && let Some(prev) = pending_native.replace(r)
+        {
+            prog.misplaced_native_attrs.push(prev);
         }
         match child.kind() {
             RSyntaxKind::XR_TYPE_DECL => {
@@ -55,10 +55,10 @@ fn lower_stmt_list(prog: &mut HirProgram, list_node: &RSyntaxNode) -> Vec<HirStm
                 }
             }
             RSyntaxKind::XR_TYPE_ANNOTATION => {
-                if child.text_trimmed().to_string().trim() == "@native" {
-                    if let Some(prev) = pending_native.replace(child.text_trimmed_range()) {
-                        prog.misplaced_native_attrs.push(prev);
-                    }
+                if child.text_trimmed().to_string().trim() == "@native"
+                    && let Some(prev) = pending_native.replace(child.text_trimmed_range())
+                {
+                    prog.misplaced_native_attrs.push(prev);
                 }
             }
             RSyntaxKind::R_EXPRESSION_STATEMENT => {
