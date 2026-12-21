@@ -2,6 +2,7 @@
 
 pub mod builtins;
 pub mod checker;
+mod checker_flow;
 pub mod contracts;
 pub mod cran_stubs;
 pub mod lattice;

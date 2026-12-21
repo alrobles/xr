@@ -3,5 +3,6 @@
 /refs/
 /.didal_runs/
 __pycache__/
+*.pyc
 *.tmp
 .DS_Store

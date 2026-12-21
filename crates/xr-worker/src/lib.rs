@@ -2,6 +2,7 @@
 
 pub mod data;
 pub mod pdf_svg;
+mod pdf_svg_render;
 pub mod r_locator;
 pub mod session;
 

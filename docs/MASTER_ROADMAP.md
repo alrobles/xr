@@ -21,7 +21,7 @@
 - **Alcance:** `xr-hir` (`O(N)`), `xr-types` (`XR0101`–`XR0301`, narrowing `!is.null`/`!is.na`, validación de fórmulas en 2 fases con `|>`), 28 stubs Tier-0, `xr.toml` + `xr.lock` + CAS `0444` anti-envenenamiento, `xr-code-studio` Commit 0 (`xrcs-protocol`, `xrcs-core`, `xrcs-tui`, `xrcs-daemon` `127.0.0.1`, `xrcs-cli`) e integración `xrcs-harness` (`strands-rs` + `SessionManager` + `ScientificAuditLedger` SHA-256).
 - **Compuerta G2 (cumplida):** `xr check` `p50 = 5.24 ms` / `p95 = 5.75 ms` (`< 15 ms`) en 250 LOC (`18.7x` más rápido que `Rscript parse()`), `cargo-deny` y `nm -D` 0-`libR` en verde.
 
-### `M3` — Servidor MCP `stdio`, `xr-worker` Persistente (`PROMSXP`-safe) y DAG Reactivo `# %%` (`IN PROGRESS`)
+### `M3` — Servidor MCP `stdio`, `xr-worker` Persistente (`PROMSXP`-safe) y DAG Reactivo `# %%` (`COMPLETED & CERTIFIED`)
 - **Alcance `xr-devel`:**
   - `xr mcp`: servidor JSON-RPC 2.0 sobre `stdin`/`stdout` (`initialize`, `tools/list`, `tools/call`: `xr_check`, `xr_explain`, `xr_format`, `xr_apply_fixes`, `xr_transpile_cran`, `xr_lock_verify`).
   - `xr-worker` (`RWorkerSession`): subproceso `Rscript --vanilla` persistente con `Command::env_clear()`, `worker_generation`, evaluación de celdas `.xr -> .R` e inspección `.GlobalEnv` sin forzar promesas (`PROMSXP`-safe).
@@ -43,3 +43,11 @@
 ### `M6` — Lanzamiento Público `v0.1.0` (`xr` y `xr-code-studio`) (`COMPLETED & CERTIFIED`)
 - **Alcance:** Promoción a repositorios públicos MIT (`alrobles/xr` y `alrobles/xr-code-studio`), binarios `--release` reproducibles (`scripts/package-release.sh` + `SHA256SUMS.txt`), shell Desktop `xrcs desktop` conforme a `deny.toml` (`ADR-004`) y validación real con `0` errores sobre paquetes de alrobles Factory (`xsdm` / `xnicher`).
 - **Compuerta G6 (certificada):** Verificación cruzada en los 4 nodos KU (`Autor != Verificador`), `cargo deny check licenses bans` verde, `0` símbolos `libR` (`nm -D`), cero rutas locales y dossier público de benchmarks + auditoría (`docs/benchmarks/G6_RELEASE_DOSSIER_V0_1_0.md`).
+
+---
+
+### `Sprints E1–E9` — Elevación `v0.3.0` (`xr`) & `v0.2.0` (`XRAN` / `XRCS` / `ucminfrust`) (`COMPLETED & CERTIFIED`)
+- **Alcance `xr v0.3.0` (`alrobles/xr`):** CI 3-OS (`linux`, `macos`, `windows`), lattice flow-sensitive de 3 estados (`XR0301`/`XR0307`), verificador C-ABI `.Call` vs `src/init.c` (`XR0505`), `@native` → `#![no_std]` Rust `XPtr` + fallback R sin `ifelse()`, `xr run --daemon`, conversor puro Rust PDF→SVG vectorial (`pdf_svg.rs`), cliente **Ed25519** + `PubGrub` en `xr-pkg`, `xr lsp`, `--format agent-json` en runtime, y `release.yml` 3-OS.
+- **Alcance `xran v0.2.0` & `ucminfrust(-xr) v0.2.0`:** Sandbox `S2` (`bwrap` + filtro de macros + rechazo de binarios infiltrados), flujo `S0→S5` con tokens separados por rol, firmas Ed25519 persistidas, `win.binary` compilado en CI, y endurecimiento FFI/ABI (`7n+2nn`, `has_invh`/NaN, trampa CPU inline).
+- **Alcance `xr-code-studio v0.2.0`:** Pins `xr-*` sincronizados a `v0.3.0`, `HitlMode::WebApprovalQueue` y `ScientificAuditLedger`/sandbox *fail-closed*, `release.yml` activo con instalador Inno Setup sin privilegios admin.
+- **Evidencia:** [Release v0.3.0 Benchmark & Verification Dossier](benchmarks/RELEASE_DOSSIER_V0_3_0.md) y [4-Way Optimizer & XRAN Benchmark](benchmarks/XRAN_UCMINF_4WAY_BENCHMARK.md).

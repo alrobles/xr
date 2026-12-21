@@ -20,13 +20,17 @@
 - [Historical Roast & Vision (Superseded)](docs/ROAST_AND_VISION.md)
 - [Third-Party Notices & Clean-Room Boundary](NOTICE.md)
 - [Release v0.1.0 Gate G6 Benchmark & Audit Dossier](docs/benchmarks/G6_RELEASE_DOSSIER_V0_1_0.md)
+- [Release v0.3.0 Benchmark & Verification Dossier](docs/benchmarks/RELEASE_DOSSIER_V0_3_0.md)
+- [4-Way Optimizer & XRAN Package Manager Benchmark](docs/benchmarks/XRAN_UCMINF_4WAY_BENCHMARK.md)
 
-## Quickstart (`v0.1.0`)
+## Quickstart (`v0.3.0`)
 
 ```bash
 cargo build --release --locked -p xr-cli -p xr-worker
-xr check path/to/file.xr
-xr check path/to/r_package_dir --format agent-json
-xr materialize --project path/to/r_package_dir
+xr check path/to/file.xr --format agent-json
+xr run --daemon --plot-out plot.svg path/to/script.xr
+xr init && xr add ucminfrust.xr && xr lock && xr sync
+xr lsp
+xr mcp
 xr build --cran path/to/r_package_dir
 ```
