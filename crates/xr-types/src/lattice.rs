@@ -93,11 +93,7 @@ pub const KNOWN_BUILTIN_TYPES: &[&str] = &[
 ];
 
 fn join_na(a: NaRefinement, b: NaRefinement) -> NaRefinement {
-    if a == NaRefinement::NoNa && b == NaRefinement::NoNa {
-        NaRefinement::NoNa
-    } else {
-        NaRefinement::MayContainNa
-    }
+    a.join(b)
 }
 
 /// Least upper bound (`join`) of two `XrType`s in the gradual type lattice.

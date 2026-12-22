@@ -1,12 +1,106 @@
 //! Control-flow narrowing, loop widening, and return-path helpers for `Checker`.
 
-use xr_hir::{ExprId, HirBinOp, HirExprKind, HirProgram, HirStmt, HirUnOp};
+use xr_hir::{ContractAtom, ExprId, HirBinOp, HirExprKind, HirProgram, HirStmt, HirUnOp};
 use xr_syntax::TextRange;
 
 use crate::checker::Checker;
-use crate::types::XrType;
+use crate::types::{FnParamSig, NaRefinement, XrType};
 
 impl<'a> Checker<'a> {
+    pub(crate) fn apply_fn_contract_narrowing(
+        &mut self,
+        fn_id: ExprId,
+        param_sigs: &mut [FnParamSig],
+    ) {
+        let Some(fc) = self.prog.contracts_of(fn_id).cloned() else {
+            return;
+        };
+        self.apply_contract_atoms_to_env(&fc.hard_requires);
+        for ps in param_sigs.iter_mut() {
+            if !ps.is_dots
+                && let Some(refined) = self.env.get(&ps.name)
+            {
+                ps.ty = refined.clone();
+            }
+        }
+        self.apply_contract_atoms_to_env(&fc.soft_requires);
+    }
+
+    pub(crate) fn apply_fn_ensures_refinement(&self, fn_id: ExprId, ret_ty: XrType) -> XrType {
+        let Some(fc) = self.prog.contracts_of(fn_id) else {
+            return ret_ty;
+        };
+        let mut out = ret_ty;
+        for atom in &fc.ensures {
+            match atom {
+                ContractAtom::AllFinite(v) if v == "result" => {
+                    out = if matches!(out, XrType::Dynamic) {
+                        XrType::Numeric(NaRefinement::Finite)
+                    } else {
+                        out.make_finite()
+                    };
+                }
+                ContractAtom::NoNa(v) if v == "result" => {
+                    out = if matches!(out, XrType::Dynamic) {
+                        XrType::Numeric(NaRefinement::NoNa)
+                    } else {
+                        out.make_no_na()
+                    };
+                }
+                _ => {}
+            }
+        }
+        out
+    }
+
+    fn apply_contract_atoms_to_env(&mut self, atoms: &[ContractAtom]) {
+        for atom in atoms {
+            let (var, next_ty) = match atom {
+                ContractAtom::IsNumeric(v) | ContractAtom::IsDouble(v) => {
+                    let cur = self.env.get(v).cloned().unwrap_or(XrType::Dynamic);
+                    let refined = if matches!(cur, XrType::Dynamic) {
+                        XrType::Numeric(NaRefinement::MayContainNa)
+                    } else {
+                        cur
+                    };
+                    (v.as_str(), refined)
+                }
+                ContractAtom::IsInteger(v) => {
+                    let cur = self.env.get(v).cloned().unwrap_or(XrType::Dynamic);
+                    let refined = if matches!(cur, XrType::Dynamic) {
+                        XrType::Integer(NaRefinement::MayContainNa)
+                    } else {
+                        cur
+                    };
+                    (v.as_str(), refined)
+                }
+                ContractAtom::NoNa(v) => {
+                    let cur = self.env.get(v).cloned().unwrap_or(XrType::Dynamic);
+                    let refined = if matches!(cur, XrType::Dynamic) {
+                        XrType::Numeric(NaRefinement::NoNa)
+                    } else {
+                        cur.make_no_na()
+                    };
+                    (v.as_str(), refined)
+                }
+                ContractAtom::AllFinite(v)
+                | ContractAtom::ScalarCmp { var: v, .. }
+                | ContractAtom::ElemRange { vec_var: v, .. } => {
+                    let cur = self.env.get(v).cloned().unwrap_or(XrType::Dynamic);
+                    let refined = if matches!(cur, XrType::Dynamic) {
+                        XrType::Numeric(NaRefinement::Finite)
+                    } else {
+                        cur.make_finite()
+                    };
+                    (v.as_str(), refined)
+                }
+                ContractAtom::LenEq(_, _) | ContractAtom::LenGe(_, _) => continue,
+            };
+            if self.env.contains_key(var) {
+                self.env.insert(var.to_string(), next_ty);
+            }
+        }
+    }
     pub(crate) fn extract_narrowing(&self, cond: ExprId) -> Option<(String, bool)> {
         let expr = self.prog.expr(cond);
         match &expr.kind {

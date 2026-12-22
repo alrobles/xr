@@ -36,6 +36,13 @@ const ALLOWED_NATIVE_INTRINSICS: &[&str] = &[
     "cos",
     "tanh",
     "return",
+    "stopifnot",
+    "all",
+    "anyNA",
+    "is.numeric",
+    "is.double",
+    "is.integer",
+    "is.finite",
     "TRUE",
     "FALSE",
     "T",
@@ -129,15 +136,34 @@ pub(crate) fn validate_native_program(checker: &mut Checker<'_>) {
                 continue;
             }
             let Some(ref ty_expr) = p.ty else {
-                emit_xr0405(
-                    checker,
-                    p.name_range,
-                    Some(&p.name),
-                    format!(
-                        "[XR0405] `@native` parameter `{}` requires an explicit static numeric annotation (e.g. `: Numeric`)",
-                        p.name
-                    ),
-                );
+                let contract_refined = checker.prog.contracts_of(fn_id).is_some_and(|fc| {
+                    fc.hard_requires
+                        .iter()
+                        .chain(fc.soft_requires.iter())
+                        .any(|atom| match atom {
+                            xr_hir::ContractAtom::IsNumeric(v)
+                            | xr_hir::ContractAtom::IsDouble(v)
+                            | xr_hir::ContractAtom::IsInteger(v)
+                            | xr_hir::ContractAtom::NoNa(v)
+                            | xr_hir::ContractAtom::AllFinite(v)
+                            | xr_hir::ContractAtom::ScalarCmp { var: v, .. }
+                            | xr_hir::ContractAtom::ElemRange { vec_var: v, .. } => v == &p.name,
+                            _ => false,
+                        })
+                });
+                if !contract_refined {
+                    emit_xr0405(
+                        checker,
+                        p.name_range,
+                        Some(&p.name),
+                        format!(
+                            "[XR0405] `@native` parameter `{}` requires an explicit static numeric annotation (e.g. `: Numeric`) or leading `stopifnot(is.numeric({}))`",
+                            p.name, p.name
+                        ),
+                    );
+                } else {
+                    locals.insert(p.name.clone());
+                }
                 continue;
             };
             let resolved = checker.resolve_type_expr(ty_expr);
@@ -184,8 +210,18 @@ pub(crate) fn validate_native_program(checker: &mut Checker<'_>) {
             );
         }
 
+        let diag_before = checker.diagnostics.len();
         validate_native_body(checker, body, &mut locals, fn_name.as_deref());
+        if checker.diagnostics.len() == diag_before {
+            crate::contract_diagnostics::check_native_proof_diagnostics(
+                checker,
+                fn_id,
+                attr_range,
+                fn_name.as_deref(),
+            );
+        }
     }
+    crate::contract_diagnostics::check_program_contract_consistency(checker);
 }
 
 fn find_assigned_fn_name(checker: &Checker<'_>, fn_id: ExprId) -> Option<String> {
@@ -293,6 +329,15 @@ fn validate_native_body(
             for a in args {
                 validate_native_body(checker, a, locals, fn_name);
             }
+        }
+        HirExprKind::AssignSubset {
+            base, args, value, ..
+        } => {
+            validate_native_body(checker, base, locals, fn_name);
+            for a in args {
+                validate_native_body(checker, a, locals, fn_name);
+            }
+            validate_native_body(checker, value, locals, fn_name);
         }
         HirExprKind::Call { callee, args, .. } => {
             if let HirExprKind::Ident(cname) = &checker.prog.expr(callee).kind

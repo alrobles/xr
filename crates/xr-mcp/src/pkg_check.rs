@@ -28,6 +28,8 @@ pub struct PackageCheckReport {
     pub checked_files: Vec<String>,
     pub exported_symbols: Vec<String>,
     pub materialized_packages: Vec<String>,
+    pub native_kernels: Vec<crate::telemetry::NativeKernelTelemetry>,
+    pub elided_call_sites: Vec<crate::telemetry::ElidedCallTelemetry>,
     pub diagnostics: Vec<DiagnosticIr>,
     pub timings: CheckTimings,
 }
@@ -201,6 +203,9 @@ pub fn check_package_dir(pkg_dir: &Path) -> anyhow::Result<PackageCheckReport> {
                 .push(f.rel_path.clone());
             merge_kv(&mut all_bindings, name, ty);
         }
+        for gv in p1.global_variables {
+            merge_kv(&mut all_bindings, gv, XrType::Dynamic);
+        }
     }
 
     for (sym, origins) in &def_origins {
@@ -234,7 +239,13 @@ pub fn check_package_dir(pkg_dir: &Path) -> anyhow::Result<PackageCheckReport> {
     };
     let bound_names: Vec<String> = seed_p2.bindings.iter().map(|(n, _)| n.clone()).collect();
 
+    let mut native_kernels = Vec::new();
+    let mut elided_call_sites = Vec::new();
     for f in &files {
+        let tel =
+            crate::telemetry::collect_contract_telemetry_from_prog(&f.rel_path, &f.source, &f.prog);
+        native_kernels.extend(tel.native_kernels);
+        elided_call_sites.extend(tel.elided_call_sites);
         let p2 = check_program_with_package_env(&f.rel_path, &f.source, 1, &f.prog, &seed_p2);
         diagnostics.extend(p2.diagnostics);
         diagnostics.extend(lint_syntax_tree(
@@ -301,6 +312,8 @@ pub fn check_package_dir(pkg_dir: &Path) -> anyhow::Result<PackageCheckReport> {
         checked_files: files.into_iter().map(|f| f.rel_path).collect(),
         exported_symbols,
         materialized_packages,
+        native_kernels,
+        elided_call_sites,
         diagnostics,
         timings: CheckTimings {
             parse_us,
@@ -637,6 +650,15 @@ fn collect_pkg_refs(
             for a in args {
                 collect_pkg_refs(prog, *a, source, out);
             }
+        }
+        HirExprKind::AssignSubset {
+            base, args, value, ..
+        } => {
+            collect_pkg_refs(prog, *base, source, out);
+            for a in args {
+                collect_pkg_refs(prog, *a, source, out);
+            }
+            collect_pkg_refs(prog, *value, source, out);
         }
         HirExprKind::Ident(_)
         | HirExprKind::Literal(_)

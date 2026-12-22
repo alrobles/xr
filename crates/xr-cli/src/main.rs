@@ -14,7 +14,10 @@ use xr_diagnostic::{Severity, explain_code, render_human};
 use xr_mcp::pkg_check::{check_package_dir, resolve_package_dir};
 use xr_mcp::{apply_all_machine_fixes, check_source_in_project};
 use xr_pkg::{CasStore, XrLockfile, materialize_offline_library};
-use xr_transpile::{build_cran_target, format_xr_source};
+use xr_transpile::{
+    build_cran_target, build_provenance_for_package, build_provenance_for_source,
+    donate_pure_r_target, format_xr_source, transpile_xr_to_pure_r, write_provenance_atomic,
+};
 
 #[derive(Debug, Parser)]
 #[command(name = "xr", version, about = "Extended R (xr) compiler & toolchain")]
@@ -50,6 +53,9 @@ enum Commands {
         /// Treat warnings (e.g. XR0301, XR040x) as errors
         #[arg(long)]
         deny_warnings: bool,
+        /// Write `.xr-provenance.json` manifest (including `fp_mode` & `guard_tier`)
+        #[arg(long)]
+        provenance: Option<PathBuf>,
     },
     /// Deterministic offline explanation for an XR diagnostic code
     Explain { code: String },
@@ -59,10 +65,26 @@ enum Commands {
         #[arg(long)]
         check: bool,
     },
-    /// Transpile .xr to CRAN-compatible .R
+    /// Transpile .xr to CRAN-compatible .R (or --pure-r)
     Build {
         #[arg(long)]
         cran: bool,
+        #[arg(long)]
+        pure_r: bool,
+        #[arg(default_value = ".")]
+        input: PathBuf,
+        #[arg(long)]
+        out: Option<PathBuf>,
+        #[arg(long, value_enum, default_value_t = OutputFormat::Human)]
+        format: OutputFormat,
+        /// Write `.xr-provenance.json` manifest
+        #[arg(long)]
+        provenance: Option<PathBuf>,
+    },
+    /// Transpile .xr / annotated .R to zero-residue standard R (--pure-r)
+    Transpile {
+        #[arg(long)]
+        pure_r: bool,
         #[arg(default_value = ".")]
         input: PathBuf,
         #[arg(long)]
@@ -192,6 +214,8 @@ enum Commands {
         no_native: bool,
         #[arg(long)]
         plot_out: Option<PathBuf>,
+        #[arg(long)]
+        provenance: Option<PathBuf>,
         #[arg(long, value_enum, default_value_t = OutputFormat::Human)]
         format: OutputFormat,
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
@@ -230,9 +254,14 @@ fn run() -> anyhow::Result<ExitCode> {
             format,
             timings,
             deny_warnings,
+            provenance,
         } => {
             if let Some(pkg_dir) = resolve_package_dir(&file) {
                 let rep = check_package_dir(&pkg_dir)?;
+                if let Some(prov_path) = provenance.as_deref() {
+                    let prov = build_provenance_for_package(&pkg_dir)?;
+                    write_provenance_atomic(prov_path, &prov)?;
+                }
                 if timings {
                     eprintln!(
                         "timings_us parse={} hir={} typecheck={} total={}",
@@ -276,6 +305,11 @@ fn run() -> anyhow::Result<ExitCode> {
             let source = fs::read_to_string(&file)
                 .with_context(|| format!("failed to read {}", file.display()))?;
             let (diags, phase_timings) = check_source_in_project(&file, &source, 1);
+            if let Some(prov_path) = provenance.as_deref()
+                && let Ok(prov) = build_provenance_for_source(&file.to_string_lossy(), &source)
+            {
+                write_provenance_atomic(prov_path, &prov)?;
+            }
             if timings {
                 eprintln!(
                     "timings_us parse={} hir={} typecheck={} total={}",
@@ -336,18 +370,43 @@ fn run() -> anyhow::Result<ExitCode> {
         }
         Commands::Build {
             cran,
+            pure_r,
             input,
             out,
             format,
+            provenance,
         } => {
-            if !cran {
-                bail!("currently only `xr build --cran` is supported in Sprint 1");
+            if !cran && !pure_r {
+                bail!("pass `--cran` or `--pure-r` to `xr build`");
             }
-            match build_cran_target(&input, out.as_deref()) {
+            let res = if pure_r {
+                donate_pure_r_target(&input, out.as_deref())
+            } else {
+                build_cran_target(&input, out.as_deref())
+            };
+            match res {
                 Ok(report) => {
+                    if cran && input.is_dir() && input.join("xr.toml").is_file() {
+                        let prov = build_provenance_for_package(&input)?;
+                        write_provenance_atomic(&input.join(".xr-provenance.json"), &prov)?;
+                    }
+                    if let Some(prov_path) = provenance.as_deref() {
+                        let prov = if input.is_dir() {
+                            build_provenance_for_package(&input)?
+                        } else {
+                            let src = fs::read_to_string(&input)?;
+                            build_provenance_for_source(&input.to_string_lossy(), &src)?
+                        };
+                        write_provenance_atomic(prov_path, &prov)?;
+                    }
                     match format {
                         OutputFormat::Human => println!(
-                            "CRAN build ready at {} ({} .xr transpiled, {} files copied)",
+                            "{} ready at {} ({} .xr transpiled, {} files copied)",
+                            if pure_r {
+                                "Pure-R donation"
+                            } else {
+                                "CRAN build"
+                            },
                             report.output_root.display(),
                             report.transpiled_files,
                             report.copied_files
@@ -380,6 +439,53 @@ fn run() -> anyhow::Result<ExitCode> {
                 }
                 Err(err) => Err(err),
             }
+        }
+        Commands::Transpile {
+            pure_r,
+            input,
+            out,
+            format,
+        } => {
+            if !pure_r {
+                bail!("pass `--pure-r` to `xr transpile`");
+            }
+            if input.is_file() && out.is_none() {
+                let src = fs::read_to_string(&input)
+                    .with_context(|| format!("failed to read {}", input.display()))?;
+                let pure = transpile_xr_to_pure_r(&src)?;
+                match format {
+                    OutputFormat::Human => print!("{pure}"),
+                    OutputFormat::AgentJson => {
+                        let payload = serde_json::json!({
+                            "status": "ok",
+                            "r_source": pure,
+                            "diagnostics": [],
+                        });
+                        println!("{}", serde_json::to_string_pretty(&payload)?);
+                    }
+                }
+                return Ok(ExitCode::SUCCESS);
+            }
+            let report = donate_pure_r_target(&input, out.as_deref())?;
+            match format {
+                OutputFormat::Human => println!(
+                    "Pure-R donation ready at {} ({} file(s) transpiled, {} copied)",
+                    report.output_root.display(),
+                    report.transpiled_files,
+                    report.copied_files
+                ),
+                OutputFormat::AgentJson => {
+                    let payload = serde_json::json!({
+                        "status": "ok",
+                        "output_root": report.output_root.display().to_string(),
+                        "transpiled_files": report.transpiled_files,
+                        "copied_files": report.copied_files,
+                        "diagnostics": [],
+                    });
+                    println!("{}", serde_json::to_string_pretty(&payload)?);
+                }
+            }
+            Ok(ExitCode::SUCCESS)
         }
         Commands::LockVerify { lockfile } => {
             let raw = fs::read_to_string(&lockfile)
@@ -486,6 +592,7 @@ fn run() -> anyhow::Result<ExitCode> {
             daemon_stop,
             no_native,
             plot_out,
+            provenance,
             format,
             args,
         } => {
@@ -501,6 +608,7 @@ fn run() -> anyhow::Result<ExitCode> {
                 daemon,
                 no_native,
                 plot_out.as_deref(),
+                provenance.as_deref(),
                 matches!(format, OutputFormat::AgentJson),
                 &args,
             )

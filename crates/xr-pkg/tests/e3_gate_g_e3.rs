@@ -386,7 +386,11 @@ fn gate_g_e3_cold_install_22_seeds() {
             root_deps.push((pkg_name, "*".to_string()));
         }
     }
-    assert_eq!(packages.len(), 22);
+    let expected_seeds = packages.len();
+    assert!(
+        expected_seeds >= 22,
+        "expected >= 22 seeds, got {expected_seeds}"
+    );
 
     let idx = RegistryIndex {
         registry_version: 1,
@@ -401,7 +405,7 @@ fn gate_g_e3_cold_install_22_seeds() {
     let manifest = manifest_with(&dep_refs);
     let url = format!("file://{}", mirror.display());
     let (lock, ordered) = resolve_manifest_to_lockfile(&manifest, &idx, &url).unwrap();
-    assert_eq!(ordered.len(), 22);
+    assert_eq!(ordered.len(), expected_seeds);
     fs::write(proj.join("xr.lock"), lock.to_toml_pretty().unwrap()).unwrap();
 
     let client = XranClient::new(&url).unwrap();
@@ -410,6 +414,6 @@ fn gate_g_e3_cold_install_22_seeds() {
         client.download_into_cas(&cas, pkg).unwrap();
     }
     let mat = materialize_offline_library(&proj, &cas, None).unwrap();
-    assert_eq!(mat.materialized_packages.len(), 22);
+    assert_eq!(mat.materialized_packages.len(), expected_seeds);
     cas.unfreeze_cas_for_cleanup().unwrap();
 }

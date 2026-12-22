@@ -2,6 +2,8 @@
 
 use xr_syntax::TextRange;
 
+use crate::contracts_ir::{FnContracts, RoxygenContractTag};
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct ExprId(pub u32);
 
@@ -18,6 +20,10 @@ pub enum HirTypeExpr {
         range: TextRange,
     },
     NoNa {
+        inner: Box<HirTypeExpr>,
+        range: TextRange,
+    },
+    Finite {
         inner: Box<HirTypeExpr>,
         range: TextRange,
     },
@@ -59,7 +65,7 @@ pub struct HirCallArg {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HirLitKind {
     Int { is_na: bool },
-    Double { is_na_or_nan: bool },
+    Double { is_na_or_nan: bool, is_inf: bool },
     Logical { is_na: bool },
     Str { is_na: bool },
     Null,
@@ -171,6 +177,12 @@ pub enum HirExprKind {
         double_bracket: bool,
         args: Vec<ExprId>,
     },
+    AssignSubset {
+        base: ExprId,
+        double_bracket: bool,
+        args: Vec<ExprId>,
+        value: ExprId,
+    },
     FormulaLit {
         lhs: Option<ExprId>,
         rhs: ExprId,
@@ -201,6 +213,8 @@ pub struct HirProgram {
     pub exprs: Vec<HirExpr>,
     pub native_fns: Vec<(ExprId, TextRange)>,
     pub misplaced_native_attrs: Vec<TextRange>,
+    pub fn_contracts: Vec<(ExprId, FnContracts)>,
+    pub roxygen_contract_tags: Vec<RoxygenContractTag>,
 }
 
 impl HirProgram {
@@ -221,5 +235,13 @@ impl HirProgram {
             .iter()
             .find(|(id, _)| *id == fn_expr)
             .map(|(_, r)| *r)
+    }
+
+    #[must_use]
+    pub fn contracts_of(&self, fn_expr: ExprId) -> Option<&FnContracts> {
+        self.fn_contracts
+            .iter()
+            .find(|(id, _)| *id == fn_expr)
+            .map(|(_, c)| c)
     }
 }

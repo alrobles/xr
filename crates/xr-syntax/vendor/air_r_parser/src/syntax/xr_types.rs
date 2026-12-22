@@ -263,7 +263,7 @@ fn parse_nullability_suffix(p: &mut RParser) {
         && !p.has_preceding_line_break()
         && p.nth(1) == IDENT
         && !p.has_nth_preceding_line_break(1)
-        && p.nth_text(1) == Some("na")
+        && matches!(p.nth_text(1), Some("na" | "finite"))
     {
         let bang_end = p.cur_range().end();
         if p.source_mut()

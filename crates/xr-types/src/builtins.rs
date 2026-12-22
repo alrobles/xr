@@ -42,10 +42,34 @@ pub(crate) fn collect_formula_idents(
     }
 }
 
+fn effective_num_ref(ty: &XrType) -> NaRefinement {
+    match ty {
+        XrType::Numeric(r) => *r,
+        XrType::Integer(r) | XrType::Logical(r) if r.has_no_na() => NaRefinement::Finite,
+        XrType::Matrix(inner) => effective_num_ref(inner),
+        _ => NaRefinement::MayContainNa,
+    }
+}
+
 #[must_use]
 pub(crate) fn infer_binary_type(op: HirBinOp, lty: &XrType, rty: &XrType) -> XrType {
-    let no_na = lty.requires_no_na() && rty.requires_no_na();
-    let na = if no_na {
+    let lref = effective_num_ref(lty);
+    let rref = effective_num_ref(rty);
+    // Sound IEEE-754 arithmetic:
+    // - NoNa +- NoNa can produce Inf - Inf = NaN -> MayContainNa
+    // - Finite +- Finite overflows to +-Inf, never NaN -> NoNa
+    let add_sub_na = match (lref, rref) {
+        (NaRefinement::Finite, NaRefinement::Finite)
+        | (NaRefinement::Finite, NaRefinement::NoNa)
+        | (NaRefinement::NoNa, NaRefinement::Finite) => NaRefinement::NoNa,
+        _ => NaRefinement::MayContainNa,
+    };
+    // - 0.0 * Inf = NaN, so Finite * NoNa -> MayContainNa; Finite * Finite -> NoNa
+    let mul_na = match (lref, rref) {
+        (NaRefinement::Finite, NaRefinement::Finite) => NaRefinement::NoNa,
+        _ => NaRefinement::MayContainNa,
+    };
+    let seq_na = if lty.requires_no_na() && rty.requires_no_na() {
         NaRefinement::NoNa
     } else {
         NaRefinement::MayContainNa
@@ -58,9 +82,9 @@ pub(crate) fn infer_binary_type(op: HirBinOp, lty: &XrType, rty: &XrType) -> XrT
                 XrType::Numeric(NaRefinement::MayContainNa)
             }
         }
-        HirBinOp::Add | HirBinOp::Sub | HirBinOp::Mul => {
+        HirBinOp::Add | HirBinOp::Sub => {
             if matches!(lty, XrType::Matrix(_)) || matches!(rty, XrType::Matrix(_)) {
-                XrType::Matrix(Box::new(XrType::Numeric(na)))
+                XrType::Matrix(Box::new(XrType::Numeric(add_sub_na)))
             } else {
                 match (lty, rty) {
                     (XrType::Integer(_), XrType::Integer(_)) => {
@@ -71,14 +95,33 @@ pub(crate) fn infer_binary_type(op: HirBinOp, lty: &XrType, rty: &XrType) -> XrT
                         XrType::Numeric(_) | XrType::Integer(_) | XrType::Logical(_),
                     )
                     | (XrType::Integer(_) | XrType::Logical(_), XrType::Numeric(_)) => {
-                        XrType::Numeric(na)
+                        XrType::Numeric(add_sub_na)
+                    }
+                    _ => XrType::Dynamic,
+                }
+            }
+        }
+        HirBinOp::Mul => {
+            if matches!(lty, XrType::Matrix(_)) || matches!(rty, XrType::Matrix(_)) {
+                XrType::Matrix(Box::new(XrType::Numeric(mul_na)))
+            } else {
+                match (lty, rty) {
+                    (XrType::Integer(_), XrType::Integer(_)) => {
+                        XrType::Integer(NaRefinement::MayContainNa)
+                    }
+                    (
+                        XrType::Numeric(_),
+                        XrType::Numeric(_) | XrType::Integer(_) | XrType::Logical(_),
+                    )
+                    | (XrType::Integer(_) | XrType::Logical(_), XrType::Numeric(_)) => {
+                        XrType::Numeric(mul_na)
                     }
                     _ => XrType::Dynamic,
                 }
             }
         }
         HirBinOp::Seq => match (lty, rty) {
-            (XrType::Integer(_), XrType::Integer(_)) => XrType::Integer(na),
+            (XrType::Integer(_), XrType::Integer(_)) => XrType::Integer(seq_na),
             _ => XrType::Numeric(NaRefinement::MayContainNa),
         },
         HirBinOp::MatMul => XrType::Matrix(Box::new(XrType::Numeric(NaRefinement::MayContainNa))),
@@ -101,6 +144,9 @@ pub(crate) fn infer_builtin_call(
     match name {
         "data.frame" => infer_data_frame(arg_types, raw_args, prog),
         "c" => Some(infer_c_vector(arg_types)),
+        "numeric" | "double" => Some(XrType::Numeric(NaRefinement::Finite)),
+        "integer" | "length" | "seq_along" | "seq_len" => Some(XrType::Integer(NaRefinement::NoNa)),
+        "logical" => Some(XrType::Logical(NaRefinement::NoNa)),
         "matrix" => Some(infer_matrix(arg_types)),
         "diag" => Some(XrType::Matrix(Box::new(XrType::Numeric(
             NaRefinement::NoNa,
@@ -154,11 +200,15 @@ fn infer_c_vector(arg_types: &[(Option<String>, XrType, TextRange)]) -> XrType {
         return XrType::Null;
     }
     let all_no_na = arg_types.iter().all(|(_, ty, _)| ty.requires_no_na());
-    let refinement = if all_no_na {
+    let non_num_ref = if all_no_na {
         NaRefinement::NoNa
     } else {
         NaRefinement::MayContainNa
     };
+    let num_ref = arg_types
+        .iter()
+        .map(|(_, ty, _)| effective_num_ref(ty))
+        .fold(NaRefinement::Finite, |a, b| a.join(b));
 
     let mut has_int = false;
     let mut has_num = false;
@@ -179,13 +229,13 @@ fn infer_c_vector(arg_types: &[(Option<String>, XrType, TextRange)]) -> XrType {
     if has_other {
         XrType::Dynamic
     } else if has_char {
-        XrType::Character(refinement)
+        XrType::Character(non_num_ref)
     } else if has_num {
-        XrType::Numeric(refinement)
+        XrType::Numeric(num_ref)
     } else if has_int {
-        XrType::Integer(refinement)
+        XrType::Integer(non_num_ref)
     } else if has_logi {
-        XrType::Logical(refinement)
+        XrType::Logical(non_num_ref)
     } else {
         XrType::Dynamic
     }

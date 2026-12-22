@@ -18,7 +18,10 @@ use xr_pkg::{
     ensure_pkg_allowed, materialize_offline_library, normalize_pkg_query, port_r_package,
     resolve_manifest_to_lockfile,
 };
-use xr_transpile::{NativeBundleOutput, transpile_xr_with_native_named};
+use xr_transpile::{
+    NativeBundleOutput, build_provenance_for_source, transpile_xr_with_native_named,
+    write_provenance_atomic,
+};
 
 pub const DEFAULT_XRAN_URL: &str = "http://127.0.0.1:8788";
 
@@ -304,12 +307,14 @@ pub fn make_runtime_diagnostic(
     )
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn cmd_run(
     script: &Path,
     deny_warnings: bool,
     daemon: bool,
     no_native: bool,
     plot_out: Option<&Path>,
+    provenance_out: Option<&Path>,
     agent_json: bool,
     args: &[String],
 ) -> anyhow::Result<ExitCode> {
@@ -333,10 +338,18 @@ pub fn cmd_run(
     }
 
     let bundle = transpile_xr_with_native_named(&source, &script.to_string_lossy())?;
+    if let Ok(prov) = build_provenance_for_source(&script.to_string_lossy(), &source) {
+        if let Some(prov_path) = provenance_out {
+            let _ = write_provenance_atomic(prov_path, &prov);
+        }
+        if let Some(proj_root) = find_xr_toml_root(script) {
+            let _ = write_provenance_atomic(&proj_root.join(".xr-provenance.json"), &prov);
+        }
+    }
     let mut r_body = bundle.r_source.clone();
     if bundle.has_native
         && !no_native
-        && let Some(dll) = prepare_script_native_dll(&bundle)
+        && let Some(dll) = prepare_script_native_dll(&bundle, &script.to_string_lossy(), &source)
     {
         let clean = xr_worker::strip_windows_verbatim_prefix(&dll)
             .replace('\\', "/")
@@ -493,7 +506,11 @@ pub fn cmd_run(
     Ok(ExitCode::from(status.code().unwrap_or(1) as u8))
 }
 
-fn prepare_script_native_dll(bundle: &NativeBundleOutput) -> Option<PathBuf> {
+fn prepare_script_native_dll(
+    bundle: &NativeBundleOutput,
+    script_label: &str,
+    source: &str,
+) -> Option<PathBuf> {
     let mut hasher = Sha256::new();
     hasher.update(bundle.rust_kernels_rs.as_bytes());
     hasher.update(bundle.c_shim_c.as_bytes());
@@ -534,8 +551,16 @@ fn prepare_script_native_dll(bundle: &NativeBundleOutput) -> Option<PathBuf> {
         &bundle.c_fallback_c,
     )
     .ok()?;
-    fs::write(tmp.path().join("Makevars"), &bundle.makevars).ok()?;
-    fs::write(tmp.path().join("Makevars.win"), &bundle.makevars_win).ok()?;
+    let mv = bundle.makevars.replace(
+        "-C opt-level=3 -C panic=abort",
+        "-C opt-level=3 -C target-cpu=native -C panic=abort",
+    );
+    let mv_win = bundle.makevars_win.replace(
+        "-C opt-level=3 -C panic=abort",
+        "-C opt-level=3 -C target-cpu=native -C panic=abort",
+    );
+    fs::write(tmp.path().join("Makevars"), mv).ok()?;
+    fs::write(tmp.path().join("Makevars.win"), mv_win).ok()?;
 
     let out = Command::new(&r_bin)
         .current_dir(tmp.path())
@@ -548,7 +573,22 @@ fn prepare_script_native_dll(bundle: &NativeBundleOutput) -> Option<PathBuf> {
     }
     fs::create_dir_all(&cache_dir).ok()?;
     fs::copy(&built, &cached_dll).ok()?;
+    if let Ok(prov) = build_provenance_for_source(script_label, source) {
+        let _ = write_provenance_atomic(&cache_dir.join(".xr-provenance.json"), &prov);
+    }
     Some(cached_dll)
+}
+
+fn find_xr_toml_root(script: &Path) -> Option<PathBuf> {
+    let abs = fs::canonicalize(script).unwrap_or_else(|_| script.to_path_buf());
+    let mut cur = abs.parent();
+    while let Some(dir) = cur {
+        if dir.join("xr.toml").is_file() {
+            return Some(dir.to_path_buf());
+        }
+        cur = dir.parent();
+    }
+    None
 }
 
 fn find_r_lib_dir(script: &Path) -> Option<PathBuf> {

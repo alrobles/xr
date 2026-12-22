@@ -24,6 +24,7 @@ ureq = { workspace = true }
 xr-hir = { workspace = true }
 xr-syntax = { workspace = true }
 xr-transpile = { workspace = true }
+xr-types = { workspace = true }
 xr-worker = { workspace = true }
 
 [dev-dependencies]

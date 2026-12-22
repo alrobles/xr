@@ -1,14 +1,27 @@
 //! Linear `O(N)` HIR arena backed by `bumpalo` consuming `&xr_syntax::RSyntaxNode`.
 
+pub mod contract_solver;
+pub mod contracts_ir;
+pub mod ensures_chain;
 pub mod hir;
 pub mod lower;
+pub mod lower_contracts;
 pub mod lower_types;
 
+pub use contract_solver::certify_native_kernel;
+pub use contracts_ir::{
+    CmpOp, ContractAtom, FnContracts, FpMode, GuardSchedule, KernelProofCert, ReductionKind,
+    RoxygenContractTag, ScheduledGuard,
+};
+pub use ensures_chain::{
+    ElidedCallSite, certify_elided_call_sites, classify_kernel_guard_tier, fp_mode_label,
+};
 pub use hir::{
     ExprId, HirBinOp, HirCallArg, HirExpr, HirExprKind, HirLitKind, HirParam, HirProgram, HirStmt,
     HirTypeExpr, HirUnOp,
 };
 pub use lower::{lower_program, normalize_ident};
+pub use lower_contracts::{parse_text_contract_clauses, split_top_level_commas};
 
 use bumpalo::Bump;
 use xr_syntax::{RSyntaxKind, RSyntaxNode, TextRange, is_xr_extension_kind};

@@ -451,10 +451,40 @@ const EXPLAIN_TEMPLATES: &[ExplainTemplate] = &[
         remediation: "Match the exact registered C symbol name and SEXP arity in src/init.c and declare useDynLib(<pkg>, .registration = TRUE) in NAMESPACE.",
     },
     ExplainTemplate {
+        code: "XR0411",
+        title: "Roxygen `#' @native`/`@requires`/`@ensures` tag collides with roxygen2",
+        summary: "Found '{found}' in a Roxygen block; roxygen2 emits an unknown-tag warning unless single-hash comments are used.",
+        remediation: "Rewrite `#' @...` to single-hash `{expected}` after the Roxygen docstring.",
+    },
+    ExplainTemplate {
+        code: "XR0412",
+        title: "Non-logical expression inside `stopifnot()`",
+        summary: "stopifnot({found}) always errors in R because integer/numeric values are not coerced to logical.",
+        remediation: "Use an explicit logical comparison such as `length(x) > 0L`.",
+    },
+    ExplainTemplate {
         code: "XR0601",
         title: "R runtime execution error",
         summary: "Executing the transpiled R code raised a runtime error.",
         remediation: "Inspect the error message, stack srcref line/column, and partial stdout to fix the runtime failure.",
+    },
+    ExplainTemplate {
+        code: "XR0701",
+        title: "Static contract contradiction",
+        summary: "Contract preconditions for '{symbol}' are unsatisfiable or violated by concrete arguments (expected {expected}, found {found}).",
+        remediation: "Fix the conflicting `# @requires` / `stopifnot()` bounds or pass arguments satisfying the contract.",
+    },
+    ExplainTemplate {
+        code: "XR0702",
+        title: "@native loop fell back to checked 1-based indexing",
+        summary: "Indexed read '{found}' in `@native` kernel '{symbol}' could not prove dimension equality ({expected}) and fell back from 0..n SIMD.",
+        remediation: "Add `# @requires length(vec) == length(bound_vec)` or `all(idx >= 1L & idx <= length(table))` to unlock zero-overhead 0..n SIMD.",
+    },
+    ExplainTemplate {
+        code: "XR0703",
+        title: "@native reduction uses Kahan-SIMD8 default (D1-C)",
+        summary: "Reduction kernel '{symbol}' defaults to compensated `fp = \"kahan_simd8\"` for catastrophic-cancellation immunity (zero ULP drift).",
+        remediation: "Keep the default for numerical stability (e.g. BFGS), or opt into `# @native(fp = \"fast\")` for pure streaming sums.",
     },
 ];
 

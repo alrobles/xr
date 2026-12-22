@@ -196,9 +196,12 @@ fn call_tool(name: &str, args: &Value) -> Result<Value, (i64, String)> {
                 .and_then(Value::as_str)
                 .ok_or((-32602, "missing 'source'".to_string()))?;
             let (diags, timings) = check_source_in_project(Path::new(file), source, 1);
+            let telemetry = crate::telemetry::collect_contract_telemetry(file, source);
             let text = serde_json::to_string_pretty(&json!({
                 "diagnostics": diags,
                 "timings": timings,
+                "native_kernels": telemetry.native_kernels,
+                "elided_call_sites": telemetry.elided_call_sites,
             }))
             .map_err(|e| (-32603, e.to_string()))?;
             Ok(mcp_text_result(text, false))

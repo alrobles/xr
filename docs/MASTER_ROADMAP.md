@@ -51,3 +51,9 @@
 - **Alcance `xran v0.2.0` & `ucminfrust(-xr) v0.2.0`:** Sandbox `S2` (`bwrap` + filtro de macros + rechazo de binarios infiltrados), flujo `S0→S5` con tokens separados por rol, firmas Ed25519 persistidas, `win.binary` compilado en CI, y endurecimiento FFI/ABI (`7n+2nn`, `has_invh`/NaN, trampa CPU inline).
 - **Alcance `xr-code-studio v0.2.0`:** Pins `xr-*` sincronizados a `v0.3.0`, `HitlMode::WebApprovalQueue` y `ScientificAuditLedger`/sandbox *fail-closed*, `release.yml` activo con instalador Inno Setup sin privilegios admin.
 - **Evidencia:** [Release v0.3.0 Benchmark & Verification Dossier](benchmarks/RELEASE_DOSSIER_V0_3_0.md) y [4-Way Optimizer & XRAN Benchmark](benchmarks/XRAN_UCMINF_4WAY_BENCHMARK.md).
+
+---
+
+### `M7` — Elevación `v0.4.0`: Contratos Graduales (`ADR-005`), `Kahan-SIMD8` y Puente Bidireccional R (`COMPLETED & CERTIFIED`)
+- **Alcance:** Contratos graduales (*Sound-Modulo-Dynamic*) sin SMT, retículo IEEE-754 de 4 niveles (`!finite`), `ContractEnv` + `DimUf` + `KernelProofCert` (`< 1 µs/fn`), `GuardSchedule` de 3 niveles (`Elided`, `FusedSimdEpilogue`, `ClampedGather`), `D1-C` `kahan_simd8` por defecto, `D2-B` `R/*.{R,r,xr}` CRAN, `D3-B` fast-path estructural (`SHALLOW_DUPLICATE_ATTRIB`), donación `--pure-r`, `utils::globalVariables` y `XR0701–XR0703`.
+- **Especificación y Evidencia:** [ADR-005](ADR-005-gradual-contracts-and-native-simd.md), [Roadmap v0.4.0 (Issues #35–#39)](roadmap/XR_V0_4_0_GRADUAL_CONTRACTS_ROADMAP.md), [Release v0.4.0 Dossier](benchmarks/RELEASE_DOSSIER_V0_4_0.md) y `scripts/verify-v040-gates.sh`.

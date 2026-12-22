@@ -197,6 +197,15 @@ fn visit_expr_for_ffi(
             visit_expr_for_ffi(ctx, *lhs, locals, diagnostics);
             visit_expr_for_ffi(ctx, *rhs, locals, diagnostics);
         }
+        HirExprKind::AssignSubset {
+            base, args, value, ..
+        } => {
+            visit_expr_for_ffi(ctx, *base, locals, diagnostics);
+            for a in args {
+                visit_expr_for_ffi(ctx, *a, locals, diagnostics);
+            }
+            visit_expr_for_ffi(ctx, *value, locals, diagnostics);
+        }
         HirExprKind::If {
             cond,
             then_branch,

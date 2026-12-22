@@ -10,6 +10,10 @@ description = "Type erasure and CRAN package emitter (xr build --cran)"
 
 [dependencies]
 anyhow = { workspace = true }
+hex = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
 xr-hir = { workspace = true }
 xr-syntax = { workspace = true }
 

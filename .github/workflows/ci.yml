@@ -34,6 +34,10 @@ jobs:
       - name: Format check (cargo fmt --all -- --check)
         run: cargo fmt --all -- --check
 
+      - name: Verify <=800 LOC & zero-host-path hygiene (v0.4.0 gate)
+        if: runner.os != 'Windows'
+        run: bash scripts/verify-v040-gates.sh --phase ci
+
       - name: Clippy (--all-targets -D warnings)
         run: cargo clippy --workspace --all-targets -- -D warnings
 
@@ -54,22 +58,26 @@ jobs:
       - name: Cargo Deny (ADR-003 0% libR & license gate)
         run: cargo deny check
 
-      - name: Build release xr-cli (--locked)
-        run: cargo build --release --locked -p xr-cli
+      - name: Build release xr-cli + xr-worker (--locked)
+        run: cargo build --release --locked -p xr-cli -p xr-worker
 
       - name: Verify 0% libR import (Linux)
         if: runner.os == 'Linux'
         run: |
-          ldd target/release/xr | tee imports.txt
-          grep -qi 'libc' imports.txt
-          if grep -Eq '(^|/|\s)libR(\.so|\.dylib)' imports.txt; then echo "FAIL: libR linked"; exit 1; fi
+          for bin in target/release/xr target/release/xr-worker; do
+            ldd "$bin" | tee imports.txt
+            grep -qi 'libc' imports.txt
+            if grep -Eq '(^|/|\s)libR(\.so|\.dylib)' imports.txt; then echo "FAIL: libR linked in $bin"; exit 1; fi
+          done
 
       - name: Verify 0% libR import (macOS)
         if: runner.os == 'macOS'
         run: |
-          otool -L target/release/xr | tee imports.txt
-          grep -qi 'libSystem' imports.txt
-          if grep -Eq '(^|/|\s)libR(\.so|\.dylib)' imports.txt; then echo "FAIL: libR linked"; exit 1; fi
+          for bin in target/release/xr target/release/xr-worker; do
+            otool -L "$bin" | tee imports.txt
+            grep -qi 'libSystem' imports.txt
+            if grep -Eq '(^|/|\s)libR(\.so|\.dylib)' imports.txt; then echo "FAIL: libR linked in $bin"; exit 1; fi
+          done
 
       - name: Verify 0% R.dll import (Windows)
         if: runner.os == 'Windows'
@@ -77,9 +85,11 @@ jobs:
         run: |
           $llvmObjdump = "C:\Program Files\LLVM\bin\llvm-objdump.exe"
           if (-not (Test-Path $llvmObjdump)) { throw "llvm-objdump.exe not found" }
-          $imports = & $llvmObjdump -p target\release\xr.exe | Out-String
-          if ($imports -notmatch '(?i)KERNEL32\.dll') { throw "PE import table self-check failed (KERNEL32.dll missing)" }
-          if ($imports -match '(?i)(^|\s|[:\\])R(blas|lapack)?\.dll') { throw "FAIL: R.dll linked into xr.exe" }
+          foreach ($bin in @("target\release\xr.exe", "target\release\xr-worker.exe")) {
+            $imports = & $llvmObjdump -p $bin | Out-String
+            if ($imports -notmatch '(?i)KERNEL32\.dll') { throw "PE import table self-check failed (KERNEL32.dll missing) in $bin" }
+            if ($imports -match '(?i)(^|\s|[:\\])R(blas|lapack)?\.dll') { throw "FAIL: R.dll linked into $bin" }
+          }
 
       - name: Windows non-ASCII UTF-8 path smoke check
         if: runner.os == 'Windows'

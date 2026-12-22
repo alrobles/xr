@@ -1,7 +1,6 @@
 # `xr` — Extended R
 
-> **The Agent-First, Bun-Fast Typed Superset & Unified Toolchain for R**  
-> An **alrobles Factory** project.
+> **The Agent-First, Bun-Fast Typed Superset & Unified Toolchain for R**
 
 `xr` is a typed superset of R (`.xr`) and unified single-binary Rust toolchain (`xr check`, `xr fmt`, `xr run`, `xr add`, `xr install`, `xr test`, `xr mcp`, `xr explain`, `xr build --cran`) designed to:
 
@@ -21,9 +20,12 @@
 - [Third-Party Notices & Clean-Room Boundary](NOTICE.md)
 - [Release v0.1.0 Gate G6 Benchmark & Audit Dossier](docs/benchmarks/G6_RELEASE_DOSSIER_V0_1_0.md)
 - [Release v0.3.0 Benchmark & Verification Dossier](docs/benchmarks/RELEASE_DOSSIER_V0_3_0.md)
+- [Release v0.4.0 Benchmark & Verification Dossier](docs/benchmarks/RELEASE_DOSSIER_V0_4_0.md)
+- [ADR-005: Gradual Contracts, Kahan-SIMD8 & Bidirectional R Bridge (ES)](docs/ADR-005-gradual-contracts-and-native-simd.md)
+- [Roadmap v0.4.0 (Issues #35–#39)](docs/roadmap/XR_V0_4_0_GRADUAL_CONTRACTS_ROADMAP.md)
 - [4-Way Optimizer & XRAN Package Manager Benchmark](docs/benchmarks/XRAN_UCMINF_4WAY_BENCHMARK.md)
 
-## Quickstart (`v0.3.0`)
+## Quickstart (`v0.4.0`)
 
 ```bash
 cargo build --release --locked -p xr-cli -p xr-worker
@@ -32,5 +34,11 @@ xr run --daemon --plot-out plot.svg path/to/script.xr
 xr init && xr add ucminfrust.xr && xr lock && xr sync
 xr lsp
 xr mcp
+xr transpile --pure-r path/to/file.xr
+xr build --pure-r path/to/pkg_dir --out path/to/pure_r_pkg
 xr build --cran path/to/r_package_dir
 ```
+
+## Author
+
+**Angel Luis Robles Fernandez**

@@ -21,6 +21,7 @@ pub struct PackageCheckedFile {
     pub diagnostics: Vec<DiagnosticIr>,
     pub bindings: Vec<(String, XrType)>,
     pub aliases: Vec<(String, XrType)>,
+    pub global_variables: Vec<String>,
 }
 
 #[must_use]
@@ -82,6 +83,15 @@ pub fn check_program_with_package_env(
         checker.env.insert(name.clone(), ty.clone());
     }
 
+    let global_variables = collect_global_variables(prog, source);
+    for gv in &global_variables {
+        checker.env.entry(gv.clone()).or_insert(XrType::Dynamic);
+        checker
+            .binding_states
+            .entry(gv.clone())
+            .or_insert(crate::lattice::BindingState::Defined);
+    }
+
     checker.check_stmts(&prog.stmts);
     crate::native_check::validate_native_program(&mut checker);
 
@@ -117,7 +127,106 @@ pub fn check_program_with_package_env(
         diagnostics: checker.diagnostics,
         bindings,
         aliases,
+        global_variables,
     }
+}
+
+#[must_use]
+pub fn collect_global_variables(prog: &HirProgram, source: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    collect_gv_stmts(prog, source, &prog.stmts, &mut out);
+    out
+}
+
+fn collect_gv_stmts(prog: &HirProgram, source: &str, stmts: &[HirStmt], out: &mut Vec<String>) {
+    for stmt in stmts {
+        if let HirStmt::Expr(eid) = stmt {
+            collect_gv_expr(prog, source, *eid, out);
+        }
+    }
+}
+
+fn collect_gv_expr(prog: &HirProgram, source: &str, expr_id: ExprId, out: &mut Vec<String>) {
+    match &prog.expr(expr_id).kind {
+        HirExprKind::Block(stmts) => collect_gv_stmts(prog, source, stmts, out),
+        HirExprKind::If {
+            then_branch,
+            else_branch,
+            ..
+        } => {
+            collect_gv_expr(prog, source, *then_branch, out);
+            if let Some(eb) = else_branch {
+                collect_gv_expr(prog, source, *eb, out);
+            }
+        }
+        HirExprKind::Call { callee, args, .. } => {
+            let is_gv = match &prog.expr(*callee).kind {
+                HirExprKind::Ident(name) => name == "globalVariables",
+                HirExprKind::NamespaceRef { package, symbol } => {
+                    package == "utils" && symbol == "globalVariables"
+                }
+                _ => false,
+            };
+            if is_gv && let Some(names_eid) = select_gv_names_arg(args) {
+                extract_gv_strings(prog, source, names_eid, out);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn select_gv_names_arg(args: &[xr_hir::HirCallArg]) -> Option<ExprId> {
+    args.iter()
+        .find(|a| a.name.as_deref() == Some("names"))
+        .or_else(|| args.iter().find(|a| a.name.is_none()))
+        .and_then(|a| a.value)
+}
+
+fn extract_gv_strings(prog: &HirProgram, source: &str, expr_id: ExprId, out: &mut Vec<String>) {
+    let expr = prog.expr(expr_id);
+    match &expr.kind {
+        HirExprKind::Literal(HirLitKind::Str { is_na: false }) => {
+            if let Some(name) = unquote_str_slice(source, expr.range)
+                && !out.contains(&name)
+            {
+                out.push(name);
+            }
+        }
+        HirExprKind::Call { callee, args, .. } => {
+            let is_c = match &prog.expr(*callee).kind {
+                HirExprKind::Ident(name) => name == "c",
+                HirExprKind::NamespaceRef { package, symbol } => package == "base" && symbol == "c",
+                _ => false,
+            };
+            if is_c {
+                for arg in args {
+                    if let Some(val) = arg.value {
+                        let arg_expr = prog.expr(val);
+                        if matches!(
+                            arg_expr.kind,
+                            HirExprKind::Literal(HirLitKind::Str { is_na: false })
+                        ) && let Some(name) = unquote_str_slice(source, arg_expr.range)
+                            && !out.contains(&name)
+                        {
+                            out.push(name);
+                        }
+                    }
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+fn unquote_str_slice(source: &str, range: xr_syntax::TextRange) -> Option<String> {
+    let raw = source
+        .get(usize::from(range.start())..usize::from(range.end()))?
+        .trim();
+    let inner = raw
+        .strip_prefix('"')
+        .and_then(|s| s.strip_suffix('"'))
+        .or_else(|| raw.strip_prefix('\'').and_then(|s| s.strip_suffix('\'')))?;
+    (!inner.is_empty()).then(|| inner.to_string())
 }
 
 #[must_use]

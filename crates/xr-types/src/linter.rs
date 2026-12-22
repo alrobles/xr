@@ -38,11 +38,27 @@ pub fn lint_syntax_tree(
             }
             RSyntaxKind::R_CALL => {
                 check_any_isna_lint(&node, file, source, document_version, &index, &mut diags);
+                crate::linter_contracts::check_stopifnot_truthiness_lint(
+                    &node,
+                    file,
+                    source,
+                    document_version,
+                    &index,
+                    &mut diags,
+                );
             }
             _ => {}
         }
     }
     check_semicolon_lints(root, file, source, document_version, &index, &mut diags);
+    crate::linter_contracts::check_contract_lints(
+        root,
+        file,
+        source,
+        document_version,
+        &index,
+        &mut diags,
+    );
 
     diags
 }

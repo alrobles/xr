@@ -1,15 +1,14 @@
 //! Port existing CRAN/R packages into typed `.xr` packages (`xr port`).
 
-use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, bail};
-use xr_syntax::{RParserOptions, parse};
 
 use crate::lockfile::is_valid_cran_pkg_name;
 use crate::manifest::{ProjectSection, XrProjectManifest};
-use crate::r_metadata::{DescriptionFile, NamespaceFile};
+use crate::pkg_stubs::write_package_d_xr_stub;
+use crate::r_metadata::DescriptionFile;
 use crate::registry::ensure_pkg_allowed;
 
 #[derive(Debug, Clone)]
@@ -62,12 +61,8 @@ pub fn port_r_package(
 
     // Rewrite NAMESPACE useDynLib(<orig>, ...) -> useDynLib(<target>, ...)
     let ns_path = out_dir.join("NAMESPACE");
-    let mut exported = BTreeSet::new();
     if ns_path.is_file() {
         let ns_raw = fs::read_to_string(&ns_path)?;
-        if let Ok(parsed) = NamespaceFile::parse(&ns_raw) {
-            exported = parsed.exported_names();
-        }
         let rewritten_ns = rewrite_namespace_dynlib(&ns_raw, &orig_pkg, &target_pkg);
         fs::write(&ns_path, rewritten_ns)?;
     }
@@ -79,8 +74,6 @@ pub fn port_r_package(
 
     // Convert R/*.R -> R/*.xr
     let mut r_files_converted = 0usize;
-    let mut stub_lines = Vec::new();
-    let mut seen_stub_syms = BTreeSet::new();
     let r_dir = out_dir.join("R");
     if r_dir.is_dir() {
         let mut entries: Vec<PathBuf> = fs::read_dir(&r_dir)?
@@ -92,7 +85,6 @@ pub fn port_r_package(
             let ext = p.extension().and_then(|s| s.to_str()).unwrap_or("");
             if p.is_file() && matches!(ext, "R" | "r") {
                 let raw = fs::read_to_string(&p)?;
-                collect_exported_fn_stubs(&raw, &exported, &mut seen_stub_syms, &mut stub_lines);
                 let xr_path = p.with_extension("xr");
                 fs::write(&xr_path, raw)?;
                 fs::remove_file(&p)?;
@@ -101,24 +93,8 @@ pub fn port_r_package(
         }
     }
 
-    for sym in &exported {
-        if !seen_stub_syms.contains(sym) {
-            stub_lines.push(format!("{sym} <- function(...) Any {{ NULL }}"));
-        }
-    }
-
-    // Write inst/stubs/<target_pkg>.d.xr
-    let stub_dir = out_dir.join("inst").join("stubs");
-    fs::create_dir_all(&stub_dir)?;
-    let stub_content = if stub_lines.is_empty() {
-        format!("# Auto-generated xr type stubs for {target_pkg}\n")
-    } else {
-        format!(
-            "# Auto-generated xr type stubs for {target_pkg}\n{}\n",
-            stub_lines.join("\n")
-        )
-    };
-    fs::write(stub_dir.join(format!("{target_pkg}.d.xr")), stub_content)?;
+    // Write canonical inst/stubs/<target_pkg>.d.xr
+    let stub_rep = write_package_d_xr_stub(out_dir)?;
 
     // Write xr.toml
     let manifest = XrProjectManifest {
@@ -137,7 +113,7 @@ pub fn port_r_package(
         target_package: target_pkg,
         output_dir: out_dir.to_path_buf(),
         r_files_converted,
-        stub_symbols: stub_lines.len(),
+        stub_symbols: stub_rep.exported_count,
     })
 }
 
@@ -240,49 +216,6 @@ fn rewrite_r_init_symbol(src_dir: &Path, orig_pkg: &str, target_pkg: &str) -> an
         }
     }
     Ok(())
-}
-
-fn collect_exported_fn_stubs(
-    source: &str,
-    exported: &BTreeSet<String>,
-    seen: &mut BTreeSet<String>,
-    out: &mut Vec<String>,
-) {
-    let parsed = parse(source, RParserOptions::default());
-    let prog = xr_hir::lower_program(&parsed.syntax());
-    for stmt in &prog.stmts {
-        if let xr_hir::HirStmt::Expr(eid) = stmt
-            && let xr_hir::HirExprKind::Assign { target, value, .. } = &prog.expr(*eid).kind
-            && (exported.is_empty() || exported.contains(target))
-            && seen.insert(target.clone())
-        {
-            match &prog.expr(*value).kind {
-                xr_hir::HirExprKind::Function { params, .. } => {
-                    let param_list: Vec<String> = params
-                        .iter()
-                        .map(|p| {
-                            if p.is_dots || p.name == "..." {
-                                "...".to_string()
-                            } else if p.default.is_some() {
-                                format!("{}: Any = NULL", p.name)
-                            } else {
-                                format!("{}: Any", p.name)
-                            }
-                        })
-                        .collect();
-                    out.push(format!(
-                        "{target} <- function({}) Any {{ NULL }}",
-                        param_list.join(", ")
-                    ));
-                }
-                _ => {
-                    if exported.contains(target) {
-                        out.push(format!("{target} <- NULL"));
-                    }
-                }
-            }
-        }
-    }
 }
 
 pub fn assert_not_forbidden(name: &str) -> anyhow::Result<()> {

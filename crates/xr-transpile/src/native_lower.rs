@@ -3,23 +3,47 @@
 use std::collections::BTreeSet;
 
 use xr_hir::{
-    ExprId, HirBinOp, HirExprKind, HirLitKind, HirProgram, HirStmt, HirUnOp, lower_program,
+    ContractAtom, ExprId, HirBinOp, HirExprKind, HirProgram, HirStmt, KernelProofCert,
+    certify_native_kernel, lower_program,
 };
 use xr_syntax::{RParserOptions, parse};
 
 use crate::erasure::transpile_xr_to_r;
+use crate::fmt::format_xr_source;
 use crate::native_emit::{
-    render_c_fallback, render_c_shim, render_makevars, render_r_wrapper, render_rust_kernels,
+    render_c_fallback, render_c_shim, render_makevars, render_r_wrapper, render_r_wrapper_cran,
+    render_rust_kernels,
 };
+use crate::native_expr::{
+    TargetLang, collect_vector_params, lower_expr_target, lower_expr_target_ctx_elide,
+    lower_for_seq, lower_subset_lhs, slice_raw_source, try_vectorize_r_for_loop,
+};
+use crate::native_reduce::render_reduction_bodies;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ParamKind {
+    RealVec,
+    IntVec,
+    Scalar,
+}
 
 #[derive(Debug, Clone)]
 pub struct NativeKernelSpec {
     pub fn_name: String,
     pub params: Vec<(String, bool)>, // (name, is_vector)
+    pub param_kinds: Vec<ParamKind>,
+    pub param_defaults: Vec<Option<String>>,
+    pub is_scalar_return: bool,
+    pub fp_mode: String,
+    pub guard_tier: String,
+    pub certified_0based_simd: bool,
+    pub hoisted_entry_guards: Vec<ContractAtom>,
     pub out_len_expr_rs: String,
     pub out_len_expr_c: String,
     pub rs_body: String,
+    pub rs_unchk_body: String,
     pub c_body: String,
+    pub c_unchk_body: String,
     pub r_fallback_body: String,
     pub span_start: usize,
     pub span_end: usize,
@@ -28,6 +52,7 @@ pub struct NativeKernelSpec {
 #[derive(Debug, Clone, Default)]
 pub struct NativeBundleOutput {
     pub has_native: bool,
+    pub elided_calls_count: usize,
     pub r_source: String,
     pub kernels: Vec<NativeKernelSpec>,
     pub rust_kernels_rs: String,
@@ -37,13 +62,6 @@ pub struct NativeBundleOutput {
     pub makevars_win: String,
 }
 
-#[derive(Clone, Copy)]
-enum TargetLang {
-    Rust,
-    C99,
-    RFallback,
-}
-
 pub fn transpile_xr_with_native(source: &str) -> anyhow::Result<NativeBundleOutput> {
     transpile_xr_with_native_named(source, "<input.xr>")
 }
@@ -51,6 +69,20 @@ pub fn transpile_xr_with_native(source: &str) -> anyhow::Result<NativeBundleOutp
 pub fn transpile_xr_with_native_named(
     source: &str,
     source_name: &str,
+) -> anyhow::Result<NativeBundleOutput> {
+    transpile_xr_with_native_impl(source, source_name, false)
+}
+
+/// Transpiles `.xr` or annotated `.R` for CRAN packages: omits `#line` directives,
+/// preserves parameter defaults without `.xptr`, and formats via `format_xr_source`.
+pub fn transpile_xr_for_cran(source: &str) -> anyhow::Result<NativeBundleOutput> {
+    transpile_xr_with_native_impl(source, "<cran>", true)
+}
+
+fn transpile_xr_with_native_impl(
+    source: &str,
+    source_name: &str,
+    cran_mode: bool,
 ) -> anyhow::Result<NativeBundleOutput> {
     let parsed = parse(source, RParserOptions::default());
     if parsed.has_errors() {
@@ -74,9 +106,14 @@ pub fn transpile_xr_with_native_named(
                     .join("; ")
             )
         })?;
+        let r_source = if cran_mode {
+            format_xr_source(&r_body).map_err(|e| anyhow::anyhow!("format errors: {e:?}"))?
+        } else {
+            format!("#line 1 \"{safe_name}\"\n{r_body}")
+        };
         return Ok(NativeBundleOutput {
             has_native: false,
-            r_source: format!("#line 1 \"{safe_name}\"\n{r_body}"),
+            r_source,
             ..Default::default()
         });
     }
@@ -90,15 +127,38 @@ pub fn transpile_xr_with_native_named(
         }
     }
 
+    let elided_sites = xr_hir::certify_elided_call_sites(&prog, source);
     let mut patched_source = source.to_string();
-    // Replace @native function definitions from back to front so byte offsets remain valid.
-    let mut ordered = kernels.clone();
-    ordered.sort_by_key(|a| std::cmp::Reverse(a.span_start));
-    for k in &ordered {
-        let wrapper = render_r_wrapper(k);
-        let next_line = source[..k.span_end].bytes().filter(|&b| b == b'\n').count() + 1;
-        let replacement = format!("{wrapper}\n#line {next_line} \"{safe_name}\"\n");
-        patched_source.replace_range(k.span_start..k.span_end, &replacement);
+    let mut patch_edits: Vec<(usize, usize, String)> = Vec::new();
+    for k in &kernels {
+        let wrapper = if cran_mode {
+            render_r_wrapper_cran(k)
+        } else {
+            render_r_wrapper(k)
+        };
+        let replacement = if cran_mode {
+            format!("{wrapper}\n")
+        } else {
+            let next_line = source[..k.span_end].bytes().filter(|&b| b == b'\n').count() + 1;
+            format!("{wrapper}\n#line {next_line} \"{safe_name}\"\n")
+        };
+        patch_edits.push((k.span_start, k.span_end, replacement));
+    }
+    let mut elided_calls_count = 0usize;
+    for site in &elided_sites {
+        let s_start = usize::from(site.callee_range.start());
+        let s_end = usize::from(site.callee_range.end());
+        let inside_native = kernels
+            .iter()
+            .any(|k| s_start >= k.span_start && s_end <= k.span_end);
+        if !inside_native {
+            patch_edits.push((s_start, s_end, site.rewritten_callee.clone()));
+            elided_calls_count += 1;
+        }
+    }
+    patch_edits.sort_by_key(|e| std::cmp::Reverse(e.0));
+    for (s, e, rep) in patch_edits {
+        patched_source.replace_range(s..e, &rep);
     }
 
     let r_body = transpile_xr_to_r(&patched_source).map_err(|errs| {
@@ -111,10 +171,15 @@ pub fn transpile_xr_with_native_named(
             patched_source
         )
     })?;
-    let r_source = format!("#line 1 \"{safe_name}\"\n{r_body}");
+    let r_source = if cran_mode {
+        format_xr_source(&r_body).map_err(|e| anyhow::anyhow!("format errors: {e:?}"))?
+    } else {
+        format!("#line 1 \"{safe_name}\"\n{r_body}")
+    };
 
     Ok(NativeBundleOutput {
         has_native: !kernels.is_empty(),
+        elided_calls_count,
         r_source,
         rust_kernels_rs: render_rust_kernels(&kernels),
         c_shim_c: render_c_shim(&kernels),
@@ -149,107 +214,114 @@ fn extract_native_kernel(
         return None;
     };
 
+    let cert = certify_native_kernel(prog, fn_id);
     let mut vec_vars = BTreeSet::new();
     collect_vector_params(prog, *body, &mut vec_vars);
     let param_specs: Vec<(String, bool)> = params
         .iter()
         .map(|p| (p.name.clone(), vec_vars.contains(&p.name)))
         .collect();
+    let param_kinds: Vec<ParamKind> = param_specs
+        .iter()
+        .map(|(n, is_v)| {
+            if !*is_v {
+                ParamKind::Scalar
+            } else if cert.int_vec_params.contains(n) {
+                ParamKind::IntVec
+            } else {
+                ParamKind::RealVec
+            }
+        })
+        .collect();
+    let param_defaults: Vec<Option<String>> = params
+        .iter()
+        .map(|p| p.default.map(|d| slice_raw_source(prog, source, d)))
+        .collect();
 
+    let is_scalar_return = cert.scalar_reduction.is_some();
     let first_vec = param_specs
         .iter()
         .find(|(_, is_v)| *is_v)
         .map(|(n, _)| n.as_str())
         .unwrap_or("n");
-    let out_len_expr_rs = if vec_vars.is_empty() {
+    let out_vec = cert.unified_loop_len_var.as_deref().unwrap_or(first_vec);
+    let out_len_expr_rs = if vec_vars.is_empty() || is_scalar_return {
         "1usize".to_string()
     } else {
-        format!("{first_vec}_len")
+        format!("{out_vec}_len")
     };
-    let out_len_expr_c = if vec_vars.is_empty() {
+    let out_len_expr_c = if vec_vars.is_empty() || is_scalar_return {
         "1".to_string()
     } else {
-        format!("(size_t)Rf_length(c_{first_vec})")
+        format!("XLENGTH(s_{out_vec})")
     };
 
-    let rs_body = lower_block_to_target(prog, source, *body, TargetLang::Rust, &param_specs);
-    let c_body = lower_block_to_target(prog, source, *body, TargetLang::C99, &param_specs);
-    let r_fallback_body =
-        lower_block_to_target(prog, source, *body, TargetLang::RFallback, &param_specs);
+    let vec_set: BTreeSet<String> = param_specs
+        .iter()
+        .filter(|(_, is_v)| *is_v)
+        .map(|(n, _)| n.clone())
+        .collect();
+    let lower_bodies = |elide_guards: bool| -> (String, String) {
+        if let Some(ref red) = cert.scalar_reduction {
+            render_reduction_bodies(prog, source, &cert, red, &vec_set, elide_guards)
+        } else {
+            (
+                lower_block_to_target(
+                    prog,
+                    source,
+                    *body,
+                    TargetLang::Rust,
+                    &param_specs,
+                    Some(&cert),
+                    elide_guards,
+                ),
+                lower_block_to_target(
+                    prog,
+                    source,
+                    *body,
+                    TargetLang::C99,
+                    &param_specs,
+                    Some(&cert),
+                    elide_guards,
+                ),
+            )
+        }
+    };
+    let (rs_body, c_body) = lower_bodies(false);
+    let (rs_unchk_body, c_unchk_body) = lower_bodies(true);
+    let r_fallback_body = lower_block_to_target(
+        prog,
+        source,
+        *body,
+        TargetLang::RFallback,
+        &param_specs,
+        None,
+        false,
+    );
+
+    let (guard_tier_s, certified_0based_simd) = xr_hir::classify_kernel_guard_tier(&cert);
+    let fp_mode = xr_hir::fp_mode_label(cert.fp_mode).to_string();
 
     Some(NativeKernelSpec {
         fn_name,
         params: param_specs,
+        param_kinds,
+        param_defaults,
+        is_scalar_return,
+        fp_mode,
+        guard_tier: guard_tier_s.to_string(),
+        certified_0based_simd,
+        hoisted_entry_guards: cert.hoisted_entry_guards,
         out_len_expr_rs,
         out_len_expr_c,
         rs_body,
+        rs_unchk_body,
         c_body,
+        c_unchk_body,
         r_fallback_body,
         span_start: attr_start,
         span_end,
     })
-}
-
-fn collect_vector_params(prog: &HirProgram, expr_id: ExprId, vecs: &mut BTreeSet<String>) {
-    match &prog.expr(expr_id).kind {
-        HirExprKind::Subset { base, args, .. } => {
-            if let HirExprKind::Ident(name) = &prog.expr(*base).kind {
-                vecs.insert(name.clone());
-            }
-            for a in args {
-                collect_vector_params(prog, *a, vecs);
-            }
-        }
-        HirExprKind::Call { callee, args, .. } => {
-            if let HirExprKind::Ident(c) = &prog.expr(*callee).kind
-                && matches!(c.as_str(), "length" | "seq_along")
-                && let Some(first) = args.first().and_then(|a| a.value)
-                && let HirExprKind::Ident(v) = &prog.expr(first).kind
-            {
-                vecs.insert(v.clone());
-            }
-            for a in args {
-                if let Some(v) = a.value {
-                    collect_vector_params(prog, v, vecs);
-                }
-            }
-        }
-        HirExprKind::Assign { value, .. } | HirExprKind::Unary { expr: value, .. } => {
-            collect_vector_params(prog, *value, vecs);
-        }
-        HirExprKind::Binary { lhs, rhs, .. } | HirExprKind::Pipe { lhs, rhs, .. } => {
-            collect_vector_params(prog, *lhs, vecs);
-            collect_vector_params(prog, *rhs, vecs);
-        }
-        HirExprKind::If {
-            cond,
-            then_branch,
-            else_branch,
-        } => {
-            collect_vector_params(prog, *cond, vecs);
-            collect_vector_params(prog, *then_branch, vecs);
-            if let Some(e) = else_branch {
-                collect_vector_params(prog, *e, vecs);
-            }
-        }
-        HirExprKind::For { seq, body, .. } => {
-            collect_vector_params(prog, *seq, vecs);
-            collect_vector_params(prog, *body, vecs);
-        }
-        HirExprKind::While { cond, body } => {
-            collect_vector_params(prog, *cond, vecs);
-            collect_vector_params(prog, *body, vecs);
-        }
-        HirExprKind::Block(stmts) => {
-            for s in stmts {
-                if let HirStmt::Expr(id) = s {
-                    collect_vector_params(prog, *id, vecs);
-                }
-            }
-        }
-        HirExprKind::Return(Some(v)) => collect_vector_params(prog, *v, vecs),
-        _ => {}
-    }
 }
 
 fn lower_block_to_target(
@@ -258,6 +330,8 @@ fn lower_block_to_target(
     body_id: ExprId,
     lang: TargetLang,
     params: &[(String, bool)],
+    cert: Option<&KernelProofCert>,
+    elide_guards: bool,
 ) -> String {
     let mut locals: BTreeSet<String> = params.iter().map(|(n, _)| n.clone()).collect();
     let vec_set: BTreeSet<String> = params
@@ -270,8 +344,28 @@ fn lower_block_to_target(
         _ => vec![HirStmt::Expr(body_id)],
     };
 
+    let skip = if matches!(lang, TargetLang::RFallback) {
+        0
+    } else {
+        cert.map_or(0, |c| c.leading_stopifnot_stmts)
+    };
     let mut out = String::new();
-    for (idx, stmt) in stmts.iter().enumerate() {
+    if !elide_guards && let Some(c) = cert {
+        for pv in &c.pre_scan_finite_check_vecs {
+            if vec_set.contains(pv) {
+                match lang {
+                    TargetLang::Rust => out.push_str(&format!(
+                        "    {{\n        let mut __pre_bad: u64 = 0;\n        for &__v in {pv}_in {{\n            __pre_bad |= ((__v.to_bits() & 0x7ff0_0000_0000_0000) == 0x7ff0_0000_0000_0000) as u64;\n        }}\n        if __pre_bad != 0 {{ return -3; }}\n    }}\n"
+                    )),
+                    TargetLang::C99 => out.push_str(&format!(
+                        "    for (size_t __pi = 0; __pi < {pv}_len; ++__pi) {{\n        if (!isfinite({pv}_in[__pi])) return -3;\n    }}\n"
+                    )),
+                    TargetLang::RFallback => {}
+                }
+            }
+        }
+    }
+    for (idx, stmt) in stmts.iter().enumerate().skip(skip) {
         let HirStmt::Expr(eid) = stmt else {
             continue;
         };
@@ -284,6 +378,9 @@ fn lower_block_to_target(
             &mut locals,
             &vec_set,
             is_last,
+            None,
+            cert,
+            elide_guards,
         ));
     }
     out
@@ -299,6 +396,7 @@ fn is_numeric_alloc_call(prog: &HirProgram, eid: ExprId) -> bool {
     )
 }
 
+#[allow(clippy::too_many_arguments)]
 fn lower_stmt_target(
     prog: &HirProgram,
     source: &str,
@@ -307,6 +405,9 @@ fn lower_stmt_target(
     locals: &mut BTreeSet<String>,
     vec_set: &BTreeSet<String>,
     is_last: bool,
+    loop_0b: Option<(&str, &str)>,
+    cert: Option<&KernelProofCert>,
+    elide_guards: bool,
 ) -> String {
     match &prog.expr(eid).kind {
         HirExprKind::Assign { target, value, .. } => {
@@ -320,7 +421,16 @@ fn lower_stmt_target(
                     TargetLang::Rust | TargetLang::C99 => String::new(),
                 };
             }
-            let rhs = lower_expr_target(prog, source, *value, lang, vec_set);
+            let rhs = lower_expr_target_ctx_elide(
+                prog,
+                source,
+                *value,
+                lang,
+                vec_set,
+                loop_0b,
+                cert,
+                elide_guards,
+            );
             match lang {
                 TargetLang::Rust => {
                     if locals.insert(target.clone()) {
@@ -339,24 +449,78 @@ fn lower_stmt_target(
                 TargetLang::RFallback => format!("  {target} <- {rhs}\n"),
             }
         }
+        HirExprKind::AssignSubset {
+            base, args, value, ..
+        } => {
+            if let HirExprKind::Ident(name) = &prog.expr(*base).kind
+                && let Some(idx_id) = args.first()
+            {
+                let rhs_str = lower_expr_target_ctx_elide(
+                    prog,
+                    source,
+                    *value,
+                    lang,
+                    vec_set,
+                    loop_0b,
+                    cert,
+                    elide_guards,
+                );
+                if matches!(lang, TargetLang::Rust)
+                    && let Some(c) = cert
+                    && c.proven_in_bounds_accesses.contains(&eid.0)
+                    && let Some((lv, zvar)) = loop_0b
+                    && matches!(&prog.expr(*idx_id).kind, HirExprKind::Ident(v) if v == lv)
+                {
+                    return format!(
+                        "    unsafe {{ *{name}_out.get_unchecked_mut({zvar}) = ({rhs_str}) as f64; }}\n"
+                    );
+                }
+                if matches!(lang, TargetLang::C99)
+                    && let Some(c) = cert
+                    && c.proven_in_bounds_accesses.contains(&eid.0)
+                    && let Some((lv, zvar)) = loop_0b
+                    && matches!(&prog.expr(*idx_id).kind, HirExprKind::Ident(v) if v == lv)
+                {
+                    return format!("    {name}_out[{zvar}] = (double)({rhs_str});\n");
+                }
+                let idx = lower_expr_target_ctx_elide(
+                    prog,
+                    source,
+                    *idx_id,
+                    lang,
+                    vec_set,
+                    loop_0b,
+                    cert,
+                    elide_guards,
+                );
+                return match lang {
+                    TargetLang::Rust => format!(
+                        "    {{\n        let idx0 = (({idx}) as usize).saturating_sub(1);\n        if idx0 >= {name}_out.len() {{ return -2; }}\n        {name}_out[idx0] = ({rhs_str}) as f64;\n    }}\n"
+                    ),
+                    TargetLang::C99 => {
+                        format!("    {name}_out[(size_t)({idx}) - 1] = (double)({rhs_str});\n")
+                    }
+                    TargetLang::RFallback => format!("  {name}[{idx}] <- {rhs_str}\n"),
+                };
+            }
+            String::new()
+        }
         HirExprKind::Binary {
             op: HirBinOp::Other,
             lhs,
             rhs,
         } if matches!(&prog.expr(*lhs).kind, HirExprKind::Subset { .. }) => {
-            if matches!(lang, TargetLang::Rust)
-                && let HirExprKind::Subset { base, args, .. } = &prog.expr(*lhs).kind
-                && let HirExprKind::Ident(name) = &prog.expr(*base).kind
-                && let Some(idx_id) = args.first()
-            {
-                let idx = lower_expr_target(prog, source, *idx_id, lang, vec_set);
-                let rhs_str = lower_expr_target(prog, source, *rhs, lang, vec_set);
-                return format!(
-                    "    {{\n        let idx0 = (({idx}) as usize).saturating_sub(1);\n        if idx0 >= {name}_out.len() {{ return -2; }}\n        {name}_out[idx0] = ({rhs_str}) as f64;\n    }}\n"
-                );
-            }
             let lhs_str = lower_subset_lhs(prog, source, *lhs, lang);
-            let rhs_str = lower_expr_target(prog, source, *rhs, lang, vec_set);
+            let rhs_str = lower_expr_target_ctx_elide(
+                prog,
+                source,
+                *rhs,
+                lang,
+                vec_set,
+                loop_0b,
+                cert,
+                elide_guards,
+            );
             match lang {
                 TargetLang::Rust => format!("    {lhs_str} = ({rhs_str}) as f64;\n"),
                 TargetLang::C99 => format!("    {lhs_str} = (double)({rhs_str});\n"),
@@ -370,8 +534,93 @@ fn lower_stmt_target(
                 return vec_code;
             }
             locals.insert(var.clone());
+            if !matches!(lang, TargetLang::RFallback)
+                && let Some(c) = cert
+                && let Some(ref bound_vec) = c.unified_loop_len_var
+                && !c.proven_in_bounds_accesses.is_empty()
+            {
+                let zvar = format!("{var}_0b");
+                let body_str = lower_block_to_target_inner(
+                    prog,
+                    source,
+                    *body,
+                    lang,
+                    locals,
+                    vec_set,
+                    Some((var, &zvar)),
+                    Some(c),
+                    elide_guards,
+                );
+                let has_clamp = !c.clamped_gather_accesses.is_empty();
+                let has_fin = !elide_guards && !c.fused_finite_check_vecs.is_empty();
+                return match lang {
+                    TargetLang::Rust => {
+                        let mut pre = String::new();
+                        if has_clamp {
+                            let mut seen_tbls = BTreeSet::new();
+                            for (geid, _) in &c.clamped_gather_accesses {
+                                if let HirExprKind::Subset { base, .. } = &prog.expr(*geid).kind
+                                    && let HirExprKind::Ident(bname) = &prog.expr(*base).kind
+                                    && seen_tbls.insert(bname.clone())
+                                {
+                                    pre.push_str(&format!(
+                                        "    if !{bound_vec}_in.is_empty() && {bname}_in.is_empty() {{ return -4; }}\n"
+                                    ));
+                                }
+                            }
+                            if !elide_guards {
+                                pre.push_str("    let mut __xr_oob: u32 = 0;\n");
+                            }
+                        }
+                        let mut fin_check = String::new();
+                        if has_fin {
+                            pre.push_str("    let mut __xr_bad_fin: u64 = 0;\n");
+                            for fv in &c.fused_finite_check_vecs {
+                                fin_check.push_str(&format!(
+                                    "        unsafe {{ __xr_bad_fin |= (((*{fv}_in.get_unchecked({zvar})).to_bits() & 0x7ff0_0000_0000_0000) == 0x7ff0_0000_0000_0000) as u64; }}\n"
+                                ));
+                            }
+                        }
+                        let mut post = String::new();
+                        if has_clamp && !elide_guards {
+                            post.push_str("    if __xr_oob != 0 { return -4; }\n");
+                        }
+                        if has_fin {
+                            post.push_str("    if __xr_bad_fin != 0 { return -3; }\n");
+                        }
+                        format!(
+                            "{pre}    for {zvar} in 0usize..({bound_vec}_in.len()) {{\n{fin_check}{body_str}    }}\n{post}"
+                        )
+                    }
+                    TargetLang::C99 => {
+                        let mut fin_check = String::new();
+                        if has_fin {
+                            for fv in &c.fused_finite_check_vecs {
+                                fin_check.push_str(&format!(
+                                    "        if (!isfinite({fv}_in[{zvar}])) return -3;\n"
+                                ));
+                            }
+                        }
+                        format!(
+                            "    for (size_t {zvar} = 0; {zvar} < {bound_vec}_len; ++{zvar}) {{\n{fin_check}{body_str}    }}\n"
+                        )
+                    }
+                    TargetLang::RFallback => unreachable!(),
+                };
+            }
+
             let (bound_rs, bound_c, seq_r) = lower_for_seq(prog, source, *seq);
-            let body_str = lower_block_to_target_inner(prog, source, *body, lang, locals, vec_set);
+            let body_str = lower_block_to_target_inner(
+                prog,
+                source,
+                *body,
+                lang,
+                locals,
+                vec_set,
+                None,
+                cert,
+                elide_guards,
+            );
             match lang {
                 TargetLang::Rust => format!(
                     "    for {var}_1b in 1usize..=({bound_rs}) {{\n    let {var}: f64 = {var}_1b as f64;\n{body_str}    }}\n"
@@ -387,11 +636,40 @@ fn lower_stmt_target(
             then_branch,
             else_branch,
         } => {
-            let c_str = lower_expr_target(prog, source, *cond, lang, vec_set);
-            let t_str =
-                lower_block_to_target_inner(prog, source, *then_branch, lang, locals, vec_set);
-            let e_str = else_branch
-                .map(|eb| lower_block_to_target_inner(prog, source, eb, lang, locals, vec_set));
+            let c_str = lower_expr_target_ctx_elide(
+                prog,
+                source,
+                *cond,
+                lang,
+                vec_set,
+                loop_0b,
+                cert,
+                elide_guards,
+            );
+            let t_str = lower_block_to_target_inner(
+                prog,
+                source,
+                *then_branch,
+                lang,
+                locals,
+                vec_set,
+                loop_0b,
+                cert,
+                elide_guards,
+            );
+            let e_str = else_branch.map(|eb| {
+                lower_block_to_target_inner(
+                    prog,
+                    source,
+                    eb,
+                    lang,
+                    locals,
+                    vec_set,
+                    loop_0b,
+                    cert,
+                    elide_guards,
+                )
+            });
             match lang {
                 TargetLang::Rust | TargetLang::C99 => {
                     if let Some(eb) = e_str {
@@ -429,6 +707,7 @@ fn lower_stmt_target(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn lower_block_to_target_inner(
     prog: &HirProgram,
     source: &str,
@@ -436,6 +715,9 @@ fn lower_block_to_target_inner(
     lang: TargetLang,
     locals: &mut BTreeSet<String>,
     vec_set: &BTreeSet<String>,
+    loop_0b: Option<(&str, &str)>,
+    cert: Option<&KernelProofCert>,
+    elide_guards: bool,
 ) -> String {
     let stmts = match &prog.expr(node_id).kind {
         HirExprKind::Block(s) => s.clone(),
@@ -445,329 +727,18 @@ fn lower_block_to_target_inner(
     for s in stmts {
         if let HirStmt::Expr(eid) = s {
             out.push_str(&lower_stmt_target(
-                prog, source, eid, lang, locals, vec_set, false,
+                prog,
+                source,
+                eid,
+                lang,
+                locals,
+                vec_set,
+                false,
+                loop_0b,
+                cert,
+                elide_guards,
             ));
         }
     }
     out
-}
-
-fn try_vectorize_r_for_loop(
-    prog: &HirProgram,
-    source: &str,
-    loop_var: &str,
-    body_id: ExprId,
-    vec_set: &BTreeSet<String>,
-) -> Option<String> {
-    let stmts = match &prog.expr(body_id).kind {
-        HirExprKind::Block(s) => s.as_slice(),
-        _ => return None,
-    };
-    if stmts.len() != 1 {
-        return None;
-    }
-    let HirStmt::Expr(eid) = stmts[0] else {
-        return None;
-    };
-    let HirExprKind::Binary {
-        op: HirBinOp::Other,
-        lhs,
-        rhs,
-    } = &prog.expr(eid).kind
-    else {
-        return None;
-    };
-    let HirExprKind::Subset { base, args, .. } = &prog.expr(*lhs).kind else {
-        return None;
-    };
-    let HirExprKind::Ident(out_name) = &prog.expr(*base).kind else {
-        return None;
-    };
-    if args.len() != 1
-        || !matches!(&prog.expr(args[0]).kind, HirExprKind::Ident(idx) if idx == loop_var)
-    {
-        return None;
-    }
-    // Lower elementwise expressions stripping `[i]` indexing from vector operands.
-    let mut vec_ctx = vec_set.clone();
-    vec_ctx.insert(loop_var.to_string());
-    if let HirExprKind::If {
-        cond,
-        then_branch,
-        else_branch: Some(eb),
-    } = &prog.expr(*rhs).kind
-    {
-        let c_vec = lower_vec_r_expr(prog, source, *cond, loop_var);
-        let t_vec = lower_vec_r_expr(
-            prog,
-            source,
-            extract_single_expr(prog, *then_branch),
-            loop_var,
-        );
-        let e_vec = lower_vec_r_expr(prog, source, extract_single_expr(prog, *eb), loop_var);
-        return Some(format!(
-            "  __xr_m <- ({c_vec})\n  {out_name} <- numeric(length(__xr_m))\n  if (any(__xr_m)) {out_name}[__xr_m] <- ({t_vec})[if (length({t_vec}) == 1L) 1L else __xr_m]\n  if (any(!__xr_m)) {out_name}[!__xr_m] <- ({e_vec})[if (length({e_vec}) == 1L) 1L else !__xr_m]\n"
-        ));
-    }
-    let rhs_vec = lower_vec_r_expr(prog, source, *rhs, loop_var);
-    Some(format!("  {out_name} <- {rhs_vec}\n"))
-}
-
-fn extract_single_expr(prog: &HirProgram, eid: ExprId) -> ExprId {
-    if let HirExprKind::Block(stmts) = &prog.expr(eid).kind
-        && let Some(HirStmt::Expr(inner)) = stmts.last()
-    {
-        return *inner;
-    }
-    eid
-}
-
-fn lower_vec_r_expr(prog: &HirProgram, source: &str, eid: ExprId, loop_var: &str) -> String {
-    match &prog.expr(eid).kind {
-        HirExprKind::Subset { base, args, .. }
-            if args.len() == 1
-                && matches!(&prog.expr(args[0]).kind, HirExprKind::Ident(v) if v == loop_var) =>
-        {
-            lower_vec_r_expr(prog, source, *base, loop_var)
-        }
-        HirExprKind::Unary { op, expr } => {
-            let inner = lower_vec_r_expr(prog, source, *expr, loop_var);
-            match op {
-                HirUnOp::Neg => format!("(-({inner}))"),
-                HirUnOp::Not => format!("(!({inner}))"),
-                _ => inner,
-            }
-        }
-        HirExprKind::Binary { op, lhs, rhs } => {
-            let l = lower_vec_r_expr(prog, source, *lhs, loop_var);
-            let r = lower_vec_r_expr(prog, source, *rhs, loop_var);
-            let op_s = extract_raw_op(prog, source, *op, *lhs, *rhs);
-            format!("({l} {op_s} {r})")
-        }
-        HirExprKind::Call { callee, args, .. } => {
-            let cname = lower_vec_r_expr(prog, source, *callee, loop_var);
-            let argv: Vec<String> = args
-                .iter()
-                .filter_map(|a| a.value.map(|v| lower_vec_r_expr(prog, source, v, loop_var)))
-                .collect();
-            format!("{cname}({})", argv.join(", "))
-        }
-        _ => slice_raw_source(prog, source, eid),
-    }
-}
-
-fn lower_subset_lhs(prog: &HirProgram, source: &str, lhs: ExprId, lang: TargetLang) -> String {
-    if let HirExprKind::Subset { base, args, .. } = &prog.expr(lhs).kind
-        && let HirExprKind::Ident(name) = &prog.expr(*base).kind
-        && let Some(idx_id) = args.first()
-    {
-        let idx = lower_expr_target(prog, source, *idx_id, lang, &BTreeSet::new());
-        return match lang {
-            TargetLang::Rust => format!("{name}_out[(({idx}) as usize).saturating_sub(1)]"),
-            TargetLang::C99 => format!("{name}_out[(size_t)({idx}) - 1]"),
-            TargetLang::RFallback => format!("{name}[{idx}]"),
-        };
-    }
-    slice_raw_source(prog, source, lhs)
-}
-
-fn lower_for_seq(prog: &HirProgram, source: &str, seq: ExprId) -> (String, String, String) {
-    match &prog.expr(seq).kind {
-        HirExprKind::Binary {
-            op: HirBinOp::Seq,
-            rhs,
-            ..
-        } => {
-            let r_rs = lower_expr_target(prog, source, *rhs, TargetLang::Rust, &BTreeSet::new());
-            let r_c = lower_expr_target(prog, source, *rhs, TargetLang::C99, &BTreeSet::new());
-            (
-                format!("({r_rs}) as usize"),
-                format!("(size_t)({r_c})"),
-                slice_raw_source(prog, source, seq),
-            )
-        }
-        HirExprKind::Call { callee, args, .. } if matches!(&prog.expr(*callee).kind, HirExprKind::Ident(c) if c == "seq_along") =>
-        {
-            if let Some(first) = args.first().and_then(|a| a.value)
-                && let HirExprKind::Ident(v) = &prog.expr(first).kind
-            {
-                return (
-                    format!("{v}_len"),
-                    format!("{v}_len"),
-                    slice_raw_source(prog, source, seq),
-                );
-            }
-            (
-                "0usize".into(),
-                "0".into(),
-                slice_raw_source(prog, source, seq),
-            )
-        }
-        _ => (
-            "0usize".into(),
-            "0".into(),
-            slice_raw_source(prog, source, seq),
-        ),
-    }
-}
-
-fn lower_expr_target(
-    prog: &HirProgram,
-    source: &str,
-    eid: ExprId,
-    lang: TargetLang,
-    _vec_set: &BTreeSet<String>,
-) -> String {
-    match &prog.expr(eid).kind {
-        HirExprKind::Literal(lit) => match lit {
-            HirLitKind::Logical { .. } => {
-                let raw = slice_raw_source(prog, source, eid);
-                match lang {
-                    TargetLang::Rust | TargetLang::C99 => {
-                        if raw == "TRUE" || raw == "T" {
-                            "true".to_string()
-                        } else {
-                            "false".to_string()
-                        }
-                    }
-                    TargetLang::RFallback => raw,
-                }
-            }
-            HirLitKind::Int { .. } => {
-                let raw = slice_raw_source(prog, source, eid);
-                let clean = raw.trim_end_matches('L');
-                match lang {
-                    TargetLang::Rust => format!("{clean}.0_f64"),
-                    TargetLang::C99 => format!("((double){clean})"),
-                    TargetLang::RFallback => raw,
-                }
-            }
-            HirLitKind::Double { .. } => {
-                let raw = slice_raw_source(prog, source, eid);
-                match lang {
-                    TargetLang::Rust => {
-                        if raw.contains('.') || raw.contains('e') || raw.contains('E') {
-                            format!("{raw}_f64")
-                        } else {
-                            format!("{raw}.0_f64")
-                        }
-                    }
-                    TargetLang::C99 | TargetLang::RFallback => raw,
-                }
-            }
-            _ => slice_raw_source(prog, source, eid),
-        },
-        HirExprKind::Ident(n) => {
-            if matches!(lang, TargetLang::Rust | TargetLang::C99) && n == "pi" {
-                "3.14159265358979323846".to_string()
-            } else {
-                n.clone()
-            }
-        }
-        HirExprKind::Subset { base, args, .. } => {
-            if let HirExprKind::Ident(name) = &prog.expr(*base).kind
-                && let Some(idx_id) = args.first()
-            {
-                let idx = lower_expr_target(prog, source, *idx_id, lang, _vec_set);
-                return match lang {
-                    TargetLang::Rust => format!(
-                        "{{ let idx0 = (({idx}) as usize).saturating_sub(1); if idx0 >= {name}_in.len() {{ return -2; }} {name}_in[idx0] }}"
-                    ),
-                    TargetLang::C99 => format!("{name}_in[(size_t)({idx}) - 1]"),
-                    TargetLang::RFallback => format!("{name}[{idx}]"),
-                };
-            }
-            slice_raw_source(prog, source, eid)
-        }
-        HirExprKind::Unary { op, expr } => {
-            let inner = lower_expr_target(prog, source, *expr, lang, _vec_set);
-            match op {
-                HirUnOp::Neg => format!("(-({inner}))"),
-                HirUnOp::Not => format!("(!({inner}))"),
-                _ => inner,
-            }
-        }
-        HirExprKind::Binary { op, lhs, rhs } => {
-            let l = lower_expr_target(prog, source, *lhs, lang, _vec_set);
-            let r = lower_expr_target(prog, source, *rhs, lang, _vec_set);
-            let op_s = extract_raw_op(prog, source, *op, *lhs, *rhs);
-            match lang {
-                TargetLang::Rust if op_s == "^" => format!("pow({l}, {r})"),
-                TargetLang::C99 if op_s == "^" => format!("pow({l}, {r})"),
-                TargetLang::Rust | TargetLang::C99 if op_s == "&" => format!("({l} && {r})"),
-                TargetLang::Rust | TargetLang::C99 if op_s == "|" => format!("({l} || {r})"),
-                _ => format!("({l} {op_s} {r})"),
-            }
-        }
-        HirExprKind::Call { callee, args, .. } => {
-            let cname = slice_raw_source(prog, source, *callee);
-            let argv: Vec<String> = args
-                .iter()
-                .filter_map(|a| {
-                    a.value
-                        .map(|v| lower_expr_target(prog, source, v, lang, _vec_set))
-                })
-                .collect();
-            match lang {
-                TargetLang::RFallback => format!("{cname}({})", argv.join(", ")),
-                TargetLang::Rust | TargetLang::C99 => match cname.as_str() {
-                    "length" if argv.len() == 1 => match lang {
-                        TargetLang::Rust => format!("({}_len as f64)", argv[0]),
-                        TargetLang::C99 => format!("((double){}_len)", argv[0]),
-                        TargetLang::RFallback => unreachable!(),
-                    },
-                    "abs" if argv.len() == 1 => format!("fabs({})", argv[0]),
-                    "max" | "pmax" if argv.len() == 2 => {
-                        format!("(({0} > {1}) ? {0} : {1})", argv[0], argv[1])
-                    }
-                    "min" | "pmin" if argv.len() == 2 => {
-                        format!("(({0} < {1}) ? {0} : {1})", argv[0], argv[1])
-                    }
-                    _ => format!("{cname}({})", argv.join(", ")),
-                },
-            }
-        }
-        _ => slice_raw_source(prog, source, eid),
-    }
-}
-
-fn slice_raw_source(prog: &HirProgram, source: &str, eid: ExprId) -> String {
-    let r = prog.expr(eid).range;
-    source
-        .get(usize::from(r.start())..usize::from(r.end()))
-        .unwrap_or("")
-        .trim()
-        .to_string()
-}
-
-fn extract_raw_op(
-    prog: &HirProgram,
-    source: &str,
-    op: HirBinOp,
-    lhs: ExprId,
-    rhs: ExprId,
-) -> String {
-    match op {
-        HirBinOp::Add => "+".to_string(),
-        HirBinOp::Sub => "-".to_string(),
-        HirBinOp::Mul => "*".to_string(),
-        HirBinOp::Div => "/".to_string(),
-        HirBinOp::Pow => "^".to_string(),
-        HirBinOp::Seq => ":".to_string(),
-        HirBinOp::MatMul => "%*%".to_string(),
-        HirBinOp::Cmp | HirBinOp::Logic | HirBinOp::Other => {
-            let s = usize::from(prog.expr(lhs).range.end());
-            let e = usize::from(prog.expr(rhs).range.start());
-            if let Some(mid) = source.get(s..e) {
-                for tok in [
-                    ">=", "<=", "==", "!=", "&&", "||", "&", "|", ">", "<", "%%", "%/%",
-                ] {
-                    if mid.contains(tok) {
-                        return tok.to_string();
-                    }
-                }
-            }
-            "+".to_string()
-        }
-    }
 }

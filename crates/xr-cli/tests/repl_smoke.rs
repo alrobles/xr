@@ -27,7 +27,7 @@ fn xr_no_args_launches_repl_and_evaluates_with_inferred_types() {
     );
     let stdout = String::from_utf8_lossy(&out.stdout);
     assert!(
-        stdout.contains("DataFrame<{ a: Numeric, b: Numeric!na }>"),
+        stdout.contains("DataFrame<{ a: Numeric, b: Numeric!finite }>"),
         "{stdout}"
     );
     assert!(stdout.contains("[1] 2 4 6"), "{stdout}");

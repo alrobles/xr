@@ -65,6 +65,13 @@ pub fn check_program_with_bindings(
     let mut checker = Checker::new(file, source, document_version, prog);
     checker.aliases = base.aliases.clone();
     checker.env = base.bindings.clone();
+    for gv in crate::pkg_env::collect_global_variables(prog, source) {
+        checker.env.entry(gv.clone()).or_insert(XrType::Dynamic);
+        checker
+            .binding_states
+            .entry(gv)
+            .or_insert(crate::lattice::BindingState::Defined);
+    }
     checker.check_stmts(&prog.stmts);
     crate::native_check::validate_native_program(&mut checker);
     let mut seen = Vec::new();
@@ -157,6 +164,7 @@ impl<'a> Checker<'a> {
                 XrType::Nullable(Box::new(self.resolve_type_expr(inner)))
             }
             HirTypeExpr::NoNa { inner, .. } => self.resolve_type_expr(inner).make_no_na(),
+            HirTypeExpr::Finite { inner, .. } => self.resolve_type_expr(inner).make_finite(),
             HirTypeExpr::DataFrame {
                 fields, open_tail, ..
             } => {
@@ -237,10 +245,15 @@ impl<'a> Checker<'a> {
                 } else {
                     NaRefinement::NoNa
                 }),
-                HirLitKind::Double { is_na_or_nan } => XrType::Numeric(if *is_na_or_nan {
+                HirLitKind::Double {
+                    is_na_or_nan,
+                    is_inf,
+                } => XrType::Numeric(if *is_na_or_nan {
                     NaRefinement::MayContainNa
-                } else {
+                } else if *is_inf {
                     NaRefinement::NoNa
+                } else {
+                    NaRefinement::Finite
                 }),
                 HirLitKind::Logical { is_na } => XrType::Logical(if *is_na {
                     NaRefinement::MayContainNa
@@ -263,7 +276,7 @@ impl<'a> Checker<'a> {
                 value,
             } => {
                 let val_ty = self.infer_expr(*value);
-                if let Some(asc) = ascribed {
+                let assigned_ty = if let Some(asc) = ascribed {
                     let exp_ty = self.resolve_type_expr(asc);
                     if let XrType::TypedFormula {
                         ref response,
@@ -277,22 +290,23 @@ impl<'a> Checker<'a> {
                     }
                     self.emit_assign_mismatch(&exp_ty, &val_ty, *target_range, Some(target));
                     self.ascribed_vars.insert(target.clone(), exp_ty.clone());
-                    self.env.insert(target.clone(), exp_ty.clone());
-                    self.binding_states
-                        .insert(target.clone(), crate::lattice::BindingState::Defined);
                     exp_ty
                 } else if let Some(locked_ty) = self.ascribed_vars.get(target).cloned() {
                     self.emit_assign_mismatch(&locked_ty, &val_ty, *target_range, Some(target));
-                    self.env.insert(target.clone(), locked_ty.clone());
-                    self.binding_states
-                        .insert(target.clone(), crate::lattice::BindingState::Defined);
                     locked_ty
                 } else {
-                    self.env.insert(target.clone(), val_ty.clone());
-                    self.binding_states
-                        .insert(target.clone(), crate::lattice::BindingState::Defined);
                     val_ty
+                };
+                self.env.insert(target.clone(), assigned_ty.clone());
+                self.binding_states
+                    .insert(target.clone(), crate::lattice::BindingState::Defined);
+                if self.prog.native_fns.iter().any(|(fid, _)| *fid == *value) {
+                    let unchk_name = format!(".xr_unchk_{target}");
+                    self.env.insert(unchk_name.clone(), assigned_ty.clone());
+                    self.binding_states
+                        .insert(unchk_name, crate::lattice::BindingState::Defined);
                 }
+                assigned_ty
             }
             HirExprKind::SuperAssign {
                 target,
@@ -349,7 +363,9 @@ impl<'a> Checker<'a> {
                         is_dots: p.is_dots,
                     });
                 }
+                self.apply_fn_contract_narrowing(expr_id, &mut param_sigs);
                 let body_ty = self.infer_expr(*body);
+                let body_ty = self.apply_fn_ensures_refinement(expr_id, body_ty);
                 let tail_is_return = Self::ends_with_return(self.prog, *body);
                 let ret_ty = if let Some(exp) = exp_ret {
                     if !tail_is_return {
@@ -510,6 +526,33 @@ impl<'a> Checker<'a> {
                     args,
                 )
             }
+            HirExprKind::AssignSubset {
+                base, args, value, ..
+            } => {
+                let base_ty = self.infer_expr(*base);
+                for a in args {
+                    let _ = self.infer_expr(*a);
+                }
+                let val_ty = self.infer_expr(*value);
+                if let HirExprKind::Ident(var_name) = &self.prog.expr(*base).kind {
+                    let keep_asc = self.ascribed_vars.get(var_name).and_then(|asc_ty| {
+                        let elem_ty = match asc_ty {
+                            XrType::Matrix(inner) => inner.as_ref(),
+                            other => other,
+                        };
+                        (crate::check_assignable(elem_ty, &val_ty) == crate::AssignMismatch::Ok)
+                            .then(|| asc_ty.clone())
+                    });
+                    if let Some(asc_ty) = keep_asc {
+                        self.env.insert(var_name.clone(), asc_ty);
+                    } else {
+                        self.ascribed_vars.remove(var_name);
+                        self.env
+                            .insert(var_name.clone(), base_ty.strip_na_refinement());
+                    }
+                }
+                val_ty
+            }
             HirExprKind::FormulaLit { .. } => XrType::Formula,
             HirExprKind::NamespaceRef { package, symbol } => self
                 .extra_stubs
@@ -548,6 +591,9 @@ impl<'a> Checker<'a> {
             }
             HirExprKind::Pipe { lhs, rhs, .. } => crate::contracts::check_pipe(self, *lhs, *rhs),
             HirExprKind::Call { callee, args, .. } => {
+                crate::contract_diagnostics::check_call_contract_contradictions(
+                    self, *callee, args, expr.range,
+                );
                 crate::contracts::check_call(self, *callee, args, None, expr.range)
             }
             HirExprKind::Block(stmts) => {

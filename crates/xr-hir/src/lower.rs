@@ -2,34 +2,59 @@
 
 use xr_syntax::{RSyntaxKind, RSyntaxNode, SyntaxKind, TextRange};
 
+use crate::contracts_ir::FnContracts;
 use crate::hir::{
     ExprId, HirBinOp, HirExprKind, HirLitKind, HirParam, HirProgram, HirStmt, HirUnOp,
 };
+use crate::lower_contracts::{harvest_body_stopifnot, scan_leading_contract_trivia};
 use crate::lower_types::{
-    extract_type_from_annotation, leading_native_comment_range, lower_arg_list, lower_subset,
-    lower_type_decl, lower_type_expr,
+    extract_dollar_parts, extract_subset_parts, extract_type_from_annotation, lower_arg_list,
+    lower_na_literal, lower_namespace, lower_repeat, lower_subset, lower_type_decl,
+    lower_type_expr, lower_while,
 };
 
 #[must_use]
 pub fn lower_program(root: &RSyntaxNode) -> HirProgram {
     let mut prog = HirProgram::default();
+    let root_text = root.text_with_trivia().to_string();
     for child in root.children() {
         if child.kind() == RSyntaxKind::R_STATEMENT_LIST {
-            prog.stmts = lower_stmt_list(&mut prog, &child);
+            prog.stmts = lower_stmt_list(&mut prog, &child, &root_text);
             break;
         }
     }
     prog
 }
 
-fn lower_stmt_list(prog: &mut HirProgram, list_node: &RSyntaxNode) -> Vec<HirStmt> {
+fn lower_stmt_list(
+    prog: &mut HirProgram,
+    list_node: &RSyntaxNode,
+    root_text: &str,
+) -> Vec<HirStmt> {
     let mut out = Vec::new();
     let mut pending_native: Option<TextRange> = None;
+    let mut pending_contracts: Option<FnContracts> = None;
     for child in list_node.children() {
-        if let Some(r) = leading_native_comment_range(&child)
+        let trivia = scan_leading_contract_trivia(&child);
+        prog.roxygen_contract_tags.extend(trivia.roxygen_tags);
+        if let Some(r) = trivia.native_range
             && let Some(prev) = pending_native.replace(r)
         {
             prog.misplaced_native_attrs.push(prev);
+        }
+        if trivia.native_range.is_some()
+            || !trivia.hard_requires.is_empty()
+            || !trivia.raw_requires_clauses.is_empty()
+            || !trivia.ensures.is_empty()
+        {
+            pending_contracts = Some(FnContracts {
+                hard_requires: trivia.hard_requires,
+                raw_requires_clauses: trivia.raw_requires_clauses,
+                soft_requires: Vec::new(),
+                ensures: trivia.ensures,
+                fp_mode: trivia.fp_mode,
+                leading_stopifnot_count: 0,
+            });
         }
         match child.kind() {
             RSyntaxKind::XR_TYPE_DECL => {
@@ -64,14 +89,24 @@ fn lower_stmt_list(prog: &mut HirProgram, list_node: &RSyntaxNode) -> Vec<HirStm
             RSyntaxKind::R_EXPRESSION_STATEMENT => {
                 if let Some(expr_node) = child.children().next() {
                     let id = lower_expr(prog, &expr_node);
-                    if let Some(attr_range) = pending_native.take() {
-                        if let HirExprKind::Assign { value, .. } = &prog.expr(id).kind
-                            && matches!(prog.expr(*value).kind, HirExprKind::Function { .. })
+                    let mut fc = pending_contracts.take().unwrap_or_default();
+                    if let HirExprKind::Assign { value, .. } = &prog.expr(id).kind
+                        && matches!(prog.expr(*value).kind, HirExprKind::Function { .. })
+                    {
+                        let fn_val = *value;
+                        harvest_body_stopifnot(prog, root_text, fn_val, &mut fc);
+                        if !fc.hard_requires.is_empty()
+                            || !fc.soft_requires.is_empty()
+                            || !fc.ensures.is_empty()
+                            || pending_native.is_some()
                         {
-                            prog.native_fns.push((*value, attr_range));
-                        } else {
-                            prog.misplaced_native_attrs.push(attr_range);
+                            prog.fn_contracts.push((fn_val, fc));
                         }
+                        if let Some(attr_range) = pending_native.take() {
+                            prog.native_fns.push((fn_val, attr_range));
+                        }
+                    } else if let Some(attr_range) = pending_native.take() {
+                        prog.misplaced_native_attrs.push(attr_range);
                     }
                     out.push(HirStmt::Expr(id));
                 } else if let Some(prev) = pending_native.take() {
@@ -135,6 +170,7 @@ pub(crate) fn lower_expr(prog: &mut HirProgram, node: &RSyntaxNode) -> ExprId {
             range,
             HirExprKind::Literal(HirLitKind::Double {
                 is_na_or_nan: false,
+                is_inf: false,
             }),
         ),
         RSyntaxKind::R_TRUE_EXPRESSION | RSyntaxKind::R_FALSE_EXPRESSION => prog.alloc_expr(
@@ -152,11 +188,15 @@ pub(crate) fn lower_expr(prog: &mut HirProgram, node: &RSyntaxNode) -> ExprId {
             range,
             HirExprKind::Literal(HirLitKind::Double {
                 is_na_or_nan: false,
+                is_inf: true,
             }),
         ),
         RSyntaxKind::R_NAN_EXPRESSION => prog.alloc_expr(
             range,
-            HirExprKind::Literal(HirLitKind::Double { is_na_or_nan: true }),
+            HirExprKind::Literal(HirLitKind::Double {
+                is_na_or_nan: true,
+                is_inf: false,
+            }),
         ),
         RSyntaxKind::R_NA_EXPRESSION => lower_na_literal(prog, node, range),
         RSyntaxKind::R_PARENTHESIZED_EXPRESSION => {
@@ -167,10 +207,11 @@ pub(crate) fn lower_expr(prog: &mut HirProgram, node: &RSyntaxNode) -> ExprId {
             }
         }
         RSyntaxKind::R_BRACED_STATEMENTS => {
+            let root_text = node.text_with_trivia().to_string();
             let stmts = node
                 .children()
                 .find(|c| c.kind() == RSyntaxKind::R_STATEMENT_LIST)
-                .map(|sl| lower_stmt_list(prog, &sl))
+                .map(|sl| lower_stmt_list(prog, &sl, &root_text))
                 .unwrap_or_default();
             prog.alloc_expr(range, HirExprKind::Block(stmts))
         }
@@ -191,21 +232,6 @@ pub(crate) fn lower_expr(prog: &mut HirProgram, node: &RSyntaxNode) -> ExprId {
         RSyntaxKind::R_SUBSET2 => lower_subset(prog, node, range, true),
         _ => prog.alloc_expr(range, HirExprKind::Dynamic),
     }
-}
-
-fn lower_na_literal(prog: &mut HirProgram, node: &RSyntaxNode, range: TextRange) -> ExprId {
-    let tok_kind = node
-        .children_with_tokens()
-        .filter_map(|e| e.into_token())
-        .find(|t| !t.kind().is_trivia())
-        .map(|t| t.kind());
-    let lit = match tok_kind {
-        Some(RSyntaxKind::NA_INTEGER_KW) => HirLitKind::Int { is_na: true },
-        Some(RSyntaxKind::NA_DOUBLE_KW) => HirLitKind::Double { is_na_or_nan: true },
-        Some(RSyntaxKind::NA_CHARACTER_KW) => HirLitKind::Str { is_na: true },
-        _ => HirLitKind::Logical { is_na: true },
-    };
-    prog.alloc_expr(range, HirExprKind::Literal(lit))
 }
 
 fn lower_unary(prog: &mut HirProgram, node: &RSyntaxNode, range: TextRange) -> ExprId {
@@ -297,6 +323,17 @@ fn lower_binary(prog: &mut HirProgram, node: &RSyntaxNode, range: TextRange) -> 
                         value: rhs,
                     },
                 )
+            } else if let Some((base, double_bracket, args)) = extract_subset_parts(prog, &lhs_node)
+            {
+                prog.alloc_expr(
+                    range,
+                    HirExprKind::AssignSubset {
+                        base,
+                        double_bracket,
+                        args,
+                        value: rhs,
+                    },
+                )
             } else {
                 prog.alloc_expr(
                     range,
@@ -330,6 +367,17 @@ fn lower_binary(prog: &mut HirProgram, node: &RSyntaxNode, range: TextRange) -> 
                         value: rhs,
                     },
                 )
+            } else if let Some((base, double_bracket, args)) = extract_subset_parts(prog, &lhs_node)
+            {
+                prog.alloc_expr(
+                    range,
+                    HirExprKind::AssignSubset {
+                        base,
+                        double_bracket,
+                        args,
+                        value: rhs,
+                    },
+                )
             } else {
                 prog.alloc_expr(
                     range,
@@ -360,6 +408,17 @@ fn lower_binary(prog: &mut HirProgram, node: &RSyntaxNode, range: TextRange) -> 
                     }
                 };
                 prog.alloc_expr(range, kind)
+            } else if let Some((base, double_bracket, args)) = extract_subset_parts(prog, &lhs_node)
+            {
+                prog.alloc_expr(
+                    range,
+                    HirExprKind::AssignSubset {
+                        base,
+                        double_bracket,
+                        args,
+                        value: rhs,
+                    },
+                )
             } else {
                 prog.alloc_expr(
                     range,
@@ -651,68 +710,6 @@ fn lower_for(prog: &mut HirProgram, node: &RSyntaxNode, range: TextRange) -> Exp
             body,
         },
     )
-}
-
-fn lower_while(prog: &mut HirProgram, node: &RSyntaxNode, range: TextRange) -> ExprId {
-    let mut children = node.children();
-    let cond = children
-        .next()
-        .map(|c| lower_expr(prog, &c))
-        .unwrap_or_else(|| prog.alloc_expr(range, HirExprKind::Dynamic));
-    let body = children
-        .next()
-        .map(|c| lower_expr(prog, &c))
-        .unwrap_or_else(|| prog.alloc_expr(range, HirExprKind::Dynamic));
-    prog.alloc_expr(range, HirExprKind::While { cond, body })
-}
-
-fn lower_repeat(prog: &mut HirProgram, node: &RSyntaxNode, range: TextRange) -> ExprId {
-    let body = node
-        .children()
-        .next()
-        .map(|c| lower_expr(prog, &c))
-        .unwrap_or_else(|| prog.alloc_expr(range, HirExprKind::Dynamic));
-    prog.alloc_expr(range, HirExprKind::Repeat { body })
-}
-
-fn extract_dollar_parts(
-    prog: &mut HirProgram,
-    node: &RSyntaxNode,
-) -> Option<(ExprId, String, TextRange)> {
-    let is_dollar = node
-        .children_with_tokens()
-        .filter_map(|e| e.into_token())
-        .any(|t| t.kind() == RSyntaxKind::DOLLAR);
-    if !is_dollar {
-        return None;
-    }
-    let mut children = node.children();
-    let base_node = children.next()?;
-    let col_node = children.next()?;
-    let base = lower_expr(prog, &base_node);
-    let col_raw = col_node.text_trimmed().to_string();
-    let column = col_raw
-        .trim_matches(|c| c == '"' || c == '\'' || c == '`')
-        .to_string();
-    Some((base, column, col_node.text_trimmed_range()))
-}
-
-fn lower_namespace(prog: &mut HirProgram, node: &RSyntaxNode, range: TextRange) -> ExprId {
-    let mut children = node.children();
-    let (Some(pkg_node), Some(sym_node)) = (children.next(), children.next()) else {
-        return prog.alloc_expr(range, HirExprKind::Dynamic);
-    };
-    let package = pkg_node
-        .text_trimmed()
-        .to_string()
-        .trim_matches(|c| c == '"' || c == '\'' || c == '`')
-        .to_string();
-    let symbol = sym_node
-        .text_trimmed()
-        .to_string()
-        .trim_matches(|c| c == '"' || c == '\'' || c == '`')
-        .to_string();
-    prog.alloc_expr(range, HirExprKind::NamespaceRef { package, symbol })
 }
 
 fn lower_extract(prog: &mut HirProgram, node: &RSyntaxNode, range: TextRange) -> ExprId {

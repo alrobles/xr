@@ -12,6 +12,28 @@ pub enum Nullability {
 pub enum NaRefinement {
     MayContainNa,
     NoNa,
+    Finite,
+}
+
+impl NaRefinement {
+    #[must_use]
+    pub const fn has_no_na(self) -> bool {
+        matches!(self, Self::NoNa | Self::Finite)
+    }
+
+    #[must_use]
+    pub const fn is_finite(self) -> bool {
+        matches!(self, Self::Finite)
+    }
+
+    #[must_use]
+    pub const fn join(self, other: Self) -> Self {
+        match (self, other) {
+            (Self::Finite, Self::Finite) => Self::Finite,
+            (Self::NoNa | Self::Finite, Self::NoNa | Self::Finite) => Self::NoNa,
+            _ => Self::MayContainNa,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -98,12 +120,16 @@ impl XrType {
         match self {
             Self::Dynamic => "Dynamic".to_string(),
             Self::Null => "NULL".to_string(),
+            Self::Logical(NaRefinement::Finite) => "Logical!finite".to_string(),
             Self::Logical(NaRefinement::NoNa) => "Logical!na".to_string(),
             Self::Logical(NaRefinement::MayContainNa) => "Logical".to_string(),
+            Self::Integer(NaRefinement::Finite) => "Integer!finite".to_string(),
             Self::Integer(NaRefinement::NoNa) => "Integer!na".to_string(),
             Self::Integer(NaRefinement::MayContainNa) => "Integer".to_string(),
+            Self::Numeric(NaRefinement::Finite) => "Numeric!finite".to_string(),
             Self::Numeric(NaRefinement::NoNa) => "Numeric!na".to_string(),
             Self::Numeric(NaRefinement::MayContainNa) => "Numeric".to_string(),
+            Self::Character(NaRefinement::Finite) => "Character!finite".to_string(),
             Self::Character(NaRefinement::NoNa) => "Character!na".to_string(),
             Self::Character(NaRefinement::MayContainNa) => "Character".to_string(),
             Self::Nullable(inner) => format!("{}?", inner.display_name()),
@@ -180,11 +206,35 @@ impl XrType {
     #[must_use]
     pub fn make_no_na(&self) -> Self {
         match self {
-            Self::Logical(_) => Self::Logical(NaRefinement::NoNa),
-            Self::Integer(_) => Self::Integer(NaRefinement::NoNa),
-            Self::Numeric(_) => Self::Numeric(NaRefinement::NoNa),
+            Self::Logical(r) => Self::Logical(if r.is_finite() {
+                NaRefinement::Finite
+            } else {
+                NaRefinement::NoNa
+            }),
+            Self::Integer(r) => Self::Integer(if r.is_finite() {
+                NaRefinement::Finite
+            } else {
+                NaRefinement::NoNa
+            }),
+            Self::Numeric(r) => Self::Numeric(if r.is_finite() {
+                NaRefinement::Finite
+            } else {
+                NaRefinement::NoNa
+            }),
             Self::Character(_) => Self::Character(NaRefinement::NoNa),
             Self::Matrix(inner) => Self::Matrix(Box::new(inner.make_no_na())),
+            other => other.clone(),
+        }
+    }
+
+    #[must_use]
+    pub fn make_finite(&self) -> Self {
+        match self {
+            Self::Logical(_) => Self::Logical(NaRefinement::NoNa),
+            Self::Integer(_) => Self::Integer(NaRefinement::NoNa),
+            Self::Numeric(_) => Self::Numeric(NaRefinement::Finite),
+            Self::Character(_) => Self::Character(NaRefinement::NoNa),
+            Self::Matrix(inner) => Self::Matrix(Box::new(inner.make_finite())),
             other => other.clone(),
         }
     }
@@ -198,11 +248,19 @@ impl XrType {
     pub fn requires_no_na(&self) -> bool {
         matches!(
             self,
-            Self::Logical(NaRefinement::NoNa)
-                | Self::Integer(NaRefinement::NoNa)
-                | Self::Numeric(NaRefinement::NoNa)
-                | Self::Character(NaRefinement::NoNa)
+            Self::Logical(r) | Self::Integer(r) | Self::Numeric(r) | Self::Character(r)
+            if r.has_no_na()
         )
+    }
+
+    #[must_use]
+    pub fn requires_finite(&self) -> bool {
+        match self {
+            Self::Numeric(r) => r.is_finite(),
+            Self::Integer(r) | Self::Logical(r) => r.has_no_na(),
+            Self::Matrix(inner) => inner.requires_finite(),
+            _ => false,
+        }
     }
 
     #[must_use]
@@ -244,7 +302,9 @@ pub fn check_assignable(expected: &XrType, found: &XrType) -> AssignMismatch {
         (XrType::Numeric(_), XrType::Integer(_))
         | (XrType::Numeric(_), XrType::Numeric(_))
         | (XrType::Numeric(_), XrType::Logical(_)) => {
-            if expected.requires_no_na() && found.may_contain_na() {
+            if (expected.requires_finite() && !found.requires_finite())
+                || (expected.requires_no_na() && found.may_contain_na())
+            {
                 AssignMismatch::NaIntoNoNa
             } else {
                 AssignMismatch::Ok

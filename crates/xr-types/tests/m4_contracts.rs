@@ -5,7 +5,7 @@ use xr_types::{XrType, check_program, check_program_with_bindings};
 #[test]
 fn typed_formula_and_scoped_contracts_validate_columns_and_types() {
     let valid = r#"
-type Cars = DataFrame<{ mpg: Numeric!na, wt: Numeric!na, cyl: Numeric!na }>
+type Cars = DataFrame<{ mpg: Numeric!na, wt: Numeric!finite, cyl: Numeric!finite }>
 f <: Formula<Numeric!na, Numeric!na, in Cars> <- mpg ~ wt + cyl
 my_filter <- function(df: D, pred: Scoped<Logical, D>): D {
   df

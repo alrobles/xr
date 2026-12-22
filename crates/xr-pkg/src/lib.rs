@@ -5,6 +5,7 @@ pub mod cas;
 pub mod library;
 pub mod lockfile;
 pub mod manifest;
+pub mod pkg_stubs;
 pub mod porter;
 pub mod r_install;
 pub mod r_metadata;
@@ -18,6 +19,10 @@ pub use library::{
 };
 pub use lockfile::{LockedPackage, XrLockfile};
 pub use manifest::{DependencySpec, ProjectSection, RegistryConfig, XrProjectManifest};
+pub use pkg_stubs::{
+    PackageStubReport, generate_package_d_xr_stub, verify_s2_d_xr_parity,
+    verify_s2_tarball_d_xr_parity, write_package_d_xr_stub,
+};
 pub use porter::{PortReport, port_r_package};
 pub use r_install::{RLibCompileReport, compile_materialized_r_library};
 pub use r_metadata::{

@@ -416,12 +416,17 @@ pub fn build_dual_xran_tarball(pkg_dir: &Path) -> anyhow::Result<(String, String
         }
     }
 
-    // Preserve typed .xr originals under inst/xr/
+    // Preserve typed .xr and D2-B annotated R/*.{R,r} originals under inst/xr/
     let src_r_dir = pkg_dir.join("R");
     if src_r_dir.is_dir() {
         for entry in fs::read_dir(&src_r_dir)?.filter_map(Result::ok) {
             let p = entry.path();
-            if p.is_file() && p.extension().and_then(|s| s.to_str()) == Some("xr") {
+            let ext = p.extension().and_then(|s| s.to_str()).unwrap_or("");
+            let is_xr = ext == "xr";
+            let is_d2b = matches!(ext, "R" | "r")
+                && fs::read_to_string(&p)
+                    .is_ok_and(|raw| xr_transpile::cran::has_line_anchored_xr_directive(&raw));
+            if p.is_file() && (is_xr || is_d2b) {
                 let dst = cran_out.join("inst").join("xr").join(entry.file_name());
                 if let Some(parent) = dst.parent() {
                     fs::create_dir_all(parent)?;
@@ -429,6 +434,19 @@ pub fn build_dual_xran_tarball(pkg_dir: &Path) -> anyhow::Result<(String, String
                 fs::copy(&p, &dst)?;
             }
         }
+    }
+
+    // Ensure inst/stubs/<pkg>.d.xr exists for XRAN S2_AUTO_GATED parity (never overwrite curated stub)
+    let stub_dst = cran_out
+        .join("inst")
+        .join("stubs")
+        .join(format!("{pkg_name}.d.xr"));
+    if !stub_dst.is_file() {
+        let rep = crate::pkg_stubs::generate_package_d_xr_stub(pkg_dir)?;
+        if let Some(parent) = stub_dst.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        fs::write(&stub_dst, rep.stub_content)?;
     }
 
     let mut tar_buf = Vec::new();
