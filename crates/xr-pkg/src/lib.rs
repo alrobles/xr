@@ -15,7 +15,7 @@ pub mod resolver;
 pub use cas::{CasEntry, CasStore, CasVerification};
 pub use library::{
     LibraryMaterializeReport, MaterializedPackageEntry, discover_library_exports,
-    materialize_offline_library,
+    load_materialized_library_stubs, materialize_offline_library,
 };
 pub use lockfile::{LockedPackage, XrLockfile};
 pub use manifest::{DependencySpec, ProjectSection, RegistryConfig, XrProjectManifest};

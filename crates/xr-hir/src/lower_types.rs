@@ -82,15 +82,46 @@ pub(crate) fn lower_type_expr(node: &RSyntaxNode) -> HirTypeExpr {
         .map(|c| lower_type_expr(&c))
         .collect();
 
+    let s3_class = if ident_name.as_deref() == Some("S3") {
+        extract_s3_class_name(&tokens)
+    } else {
+        None
+    };
+
     let base = if let Some(schema) = node
         .children()
         .find(|c| c.kind() == RSyntaxKind::XR_ROW_SCHEMA)
     {
-        lower_row_schema(&schema, range)
+        let (fields, open_tail) = extract_row_schema_parts(&schema);
+        match ident_name.as_deref() {
+            Some("List") => HirTypeExpr::Record {
+                s3_class: None,
+                fields,
+                open_tail,
+                range,
+            },
+            Some("S3") => HirTypeExpr::Record {
+                s3_class,
+                fields,
+                open_tail,
+                range,
+            },
+            _ => HirTypeExpr::DataFrame {
+                fields,
+                open_tail,
+                range,
+            },
+        }
     } else if has_null_kw {
         HirTypeExpr::Null(range)
     } else {
         match ident_name.as_deref() {
+            Some("S3") => HirTypeExpr::Record {
+                s3_class,
+                fields: Vec::new(),
+                open_tail: Some(None),
+                range,
+            },
             Some("Formula") if child_types.len() == 3 => HirTypeExpr::Formula {
                 response: Box::new(child_types[0].clone()),
                 terms: Box::new(child_types[1].clone()),
@@ -136,7 +167,39 @@ pub(crate) fn lower_type_expr(node: &RSyntaxNode) -> HirTypeExpr {
     }
 }
 
-fn lower_row_schema(schema: &RSyntaxNode, range: TextRange) -> HirTypeExpr {
+fn extract_s3_class_name(tokens: &[RSyntaxToken]) -> Option<String> {
+    let mut seen_s3 = false;
+    for tok in tokens {
+        match tok.kind() {
+            RSyntaxKind::IDENT if !seen_s3 && tok.text_trimmed() == "S3" => {
+                seen_s3 = true;
+            }
+            RSyntaxKind::R_DOUBLE_QUOTED_STRING_LITERAL
+            | RSyntaxKind::R_SINGLE_QUOTED_STRING_LITERAL
+                if seen_s3 =>
+            {
+                let raw = tok.text_trimmed();
+                let inner = raw
+                    .strip_prefix('"')
+                    .and_then(|s| s.strip_suffix('"'))
+                    .or_else(|| raw.strip_prefix('\'').and_then(|s| s.strip_suffix('\'')))?;
+                return (!inner.is_empty()).then(|| inner.to_string());
+            }
+            RSyntaxKind::IDENT if seen_s3 => {
+                return Some(tok.text_trimmed().to_string());
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+type RowSchemaParts = (
+    Vec<(String, HirTypeExpr, TextRange)>,
+    Option<Option<String>>,
+);
+
+fn extract_row_schema_parts(schema: &RSyntaxNode) -> RowSchemaParts {
     let mut fields = Vec::new();
     let mut open_tail = None;
 
@@ -170,11 +233,7 @@ fn lower_row_schema(schema: &RSyntaxNode, range: TextRange) -> HirTypeExpr {
         }
     }
 
-    HirTypeExpr::DataFrame {
-        fields,
-        open_tail,
-        range,
-    }
+    (fields, open_tail)
 }
 
 pub(crate) fn lower_while(prog: &mut HirProgram, node: &RSyntaxNode, range: TextRange) -> ExprId {

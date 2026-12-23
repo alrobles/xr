@@ -246,6 +246,8 @@ pub(crate) fn parse_type_expr(p: &mut RParser, policy: NewlinePolicy) {
         p.bump(IDENT);
         match name.as_str() {
             "DataFrame" if p.at(T![<]) => parse_dataframe_type(p, policy),
+            "List" if p.at(T![<]) && p.nth(1) == T!['{'] => parse_dataframe_type(p, policy),
+            "S3" if p.at(T![<]) => parse_s3_type(p, policy),
             "Formula" if p.at(T![<]) => parse_formula_type(p, policy),
             _ if p.at(T![<]) => parse_type_arg_list(p, policy),
             _ => {}
@@ -323,6 +325,40 @@ fn parse_formula_type(p: &mut RParser, policy: NewlinePolicy) {
 
 fn parse_dataframe_type(p: &mut RParser, policy: NewlinePolicy) {
     p.bump(T![<]);
+    parse_row_schema_body(p, policy);
+    expect_closing_angle(p, policy);
+}
+
+fn parse_s3_type(p: &mut RParser, policy: NewlinePolicy) {
+    p.bump(T![<]);
+    check_newline_guard(
+        p,
+        policy,
+        "[XR0002] Unparenthesized newline is forbidden inside inline S3 type",
+    );
+    if matches!(
+        p.cur(),
+        R_DOUBLE_QUOTED_STRING_LITERAL | R_SINGLE_QUOTED_STRING_LITERAL | IDENT
+    ) {
+        p.bump_any();
+    } else {
+        p.error(diagnostics::expected_token(
+            p,
+            R_DOUBLE_QUOTED_STRING_LITERAL,
+        ));
+    }
+    if p.eat(T![,]) {
+        check_newline_guard(
+            p,
+            policy,
+            "[XR0002] Unparenthesized newline is forbidden inside inline S3 schema",
+        );
+        parse_row_schema_body(p, policy);
+    }
+    expect_closing_angle(p, policy);
+}
+
+fn parse_row_schema_body(p: &mut RParser, policy: NewlinePolicy) {
     let schema = p.start();
     p.expect(T!['{']);
 
@@ -368,7 +404,6 @@ fn parse_dataframe_type(p: &mut RParser, policy: NewlinePolicy) {
 
     p.expect(T!['}']);
     schema.complete(p, XR_ROW_SCHEMA);
-    expect_closing_angle(p, policy);
 }
 
 fn expect_closing_angle(p: &mut RParser, policy: NewlinePolicy) {

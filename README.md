@@ -26,6 +26,7 @@
 - [Release v0.4.1 Benchmark & Verification Dossier](docs/benchmarks/RELEASE_DOSSIER_V0_4_1.md)
 - [Release v0.5.0 Benchmark & Verification Dossier](docs/benchmarks/RELEASE_DOSSIER_V0_5_0.md)
 - [Release v0.6.0 Benchmark & Verification Dossier](docs/benchmarks/RELEASE_DOSSIER_V0_6_0.md)
+- [Release v0.7.0 Benchmark & Verification Dossier](docs/benchmarks/RELEASE_DOSSIER_V0_7_0.md)
 - [XR-AgentBench Phase 2: Skill, MCP & Multi-Tier Evaluation](docs/benchmarks/AGENT_AB_PHASE2_SKILL_MCP.md)
 - [XR-AgentBench Case Study (T09): Standalone Nelder-Mead & Niche MLE](docs/benchmarks/AGENT_AB_CASE_STUDY_NELDER_MEAD.md)
 - [XR-AgentBench v0.5.0: Scientific Ergonomics (`T01`–`T10`)](docs/benchmarks/AGENT_AB_V0_5_0_SCIENTIFIC_ERGONOMICS.md)
@@ -35,9 +36,33 @@
 - [Roadmap v0.4.0 (Issues #35–#39)](docs/roadmap/XR_V0_4_0_GRADUAL_CONTRACTS_ROADMAP.md)
 - [4-Way Optimizer & XRAN Package Manager Benchmark](docs/benchmarks/XRAN_UCMINF_4WAY_BENCHMARK.md)
 
-## Installation (Unix & Windows PowerShell)
+## Installation (60-Second Prebuilt, R Wrapper, GitHub Action, or Source)
 
-Download prebuilt binaries (`Linux`, `macOS`, `Windows`) from [GitHub Releases](https://github.com/alrobles/xr/releases/latest), or install Rust (`cargo >= 1.89`) and build from source:
+```bash
+# Unix (Linux x86_64 / macOS arm64) — 1-line SHA-256 verified install
+curl -fsSL https://alrobles.github.io/xr/install.sh | sh
+```
+
+```powershell
+# Windows (PowerShell, non-admin) — 1-line SHA-256 verified install
+irm https://alrobles.github.io/xr/install.ps1 | iex
+```
+
+```r
+# Pure-R wrapper package (0% libR FFI, r-universe / CRAN compatible)
+install.packages("xr", repos = "https://alrobles.r-universe.dev")
+xr::install_xr()
+xr::xr_check("path/to/pkg")
+```
+
+```yaml
+# GitHub Actions CI for any R / CRAN package (< 5 s)
+- uses: alrobles/xr@v0.7.0
+  with:
+    path: "."
+```
+
+Or install Rust (`cargo >= 1.89`) and build from source:
 
 ```bash
 # Unix (Linux / macOS bash or zsh)
@@ -52,7 +77,7 @@ $env:PATH = "$env:USERPROFILE\.cargo\bin;$env:PATH"
 cargo build --release --locked -p xr-cli -p xr-worker
 ```
 
-## Quickstart (`v0.6.1`)
+## Quickstart (`v0.7.0`)
 
 ```bash
 xr check --fix --explain --test-contracts --deny-warnings path/to/file.xr

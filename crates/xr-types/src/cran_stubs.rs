@@ -9,6 +9,17 @@ use xr_syntax::{RParserOptions, parse};
 use crate::checker::check_program_with_bindings;
 use crate::types::XrType;
 
+const EMBEDDED_TIER1: &[(&str, &str)] = &[
+    ("stats", include_str!("../../../stubs/tier1/stats.d.xr")),
+    ("Matrix", include_str!("../../../stubs/tier1/Matrix.d.xr")),
+    ("terra", include_str!("../../../stubs/tier1/terra.d.xr")),
+    ("sf", include_str!("../../../stubs/tier1/sf.d.xr")),
+    (
+        "data.table",
+        include_str!("../../../stubs/tier1/data.table.d.xr"),
+    ),
+];
+
 const EMBEDDED_CRAN50: &[(&str, &str)] = &[
     ("dplyr", include_str!("../../../stubs/cran50/dplyr.d.xr")),
     (
@@ -131,6 +142,7 @@ const EMBEDDED_CRAN50: &[(&str, &str)] = &[
 type PkgStubSlot = (
     &'static str,
     &'static str,
+    Option<&'static str>,
     OnceLock<FxHashMap<String, XrType>>,
 );
 
@@ -138,10 +150,22 @@ static PER_PKG_CACHE: OnceLock<Vec<PkgStubSlot>> = OnceLock::new();
 
 fn slots() -> &'static [PkgStubSlot] {
     PER_PKG_CACHE.get_or_init(|| {
-        EMBEDDED_CRAN50
+        let mut out: Vec<PkgStubSlot> = EMBEDDED_CRAN50
             .iter()
-            .map(|&(pkg, src)| (pkg, src, OnceLock::new()))
-            .collect()
+            .map(|&(pkg, src)| {
+                let tier1 = EMBEDDED_TIER1
+                    .iter()
+                    .find(|&&(t_pkg, _)| t_pkg == pkg)
+                    .map(|&(_, t_src)| t_src);
+                (pkg, src, tier1, OnceLock::new())
+            })
+            .collect();
+        for &(pkg, t_src) in EMBEDDED_TIER1 {
+            if !out.iter().any(|(name, _, _, _)| *name == pkg) {
+                out.push((pkg, t_src, None, OnceLock::new()));
+            }
+        }
+        out
     })
 }
 
@@ -157,8 +181,23 @@ pub fn parse_stub_source(src: &str) -> FxHashMap<String, XrType> {
 /// Returns all exported symbol types for a curated CRAN package if available (parsed lazily on first access).
 #[must_use]
 pub fn lookup_package_stubs(pkg: &str) -> Option<&'static FxHashMap<String, XrType>> {
-    let (_, src, lock) = slots().iter().find(|(name, _, _)| *name == pkg)?;
-    Some(lock.get_or_init(|| parse_stub_source(src)))
+    let (_, src, tier1_opt, lock) = slots().iter().find(|(name, _, _, _)| *name == pkg)?;
+    Some(lock.get_or_init(|| {
+        let mut map = parse_stub_source(src);
+        if let Some(t1) = tier1_opt {
+            map.extend(parse_stub_source(t1));
+        }
+        map
+    }))
+}
+
+/// Returns the list of all embedded Tier-1 and CRAN-50 stub package names and sources.
+#[must_use]
+pub fn all_embedded_stub_sources() -> Vec<(&'static str, &'static str)> {
+    let mut out = Vec::with_capacity(EMBEDDED_TIER1.len() + EMBEDDED_CRAN50.len());
+    out.extend_from_slice(EMBEDDED_TIER1);
+    out.extend_from_slice(EMBEDDED_CRAN50);
+    out
 }
 
 /// Looks up a single `pkg::symbol` binding in the embedded CRAN stub registry.

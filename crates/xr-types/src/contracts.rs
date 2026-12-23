@@ -444,7 +444,7 @@ pub(crate) fn check_call(
     // Two-phase data-mask resolution for `lm` / `subset`
     let mut validated_formula_against_df = false;
     let mut saved_mask_env = None;
-    if matches!(callee_name.as_deref(), Some("lm" | "subset")) {
+    if matches!(callee_name.as_deref(), Some("lm" | "glm" | "subset")) {
         let data_ty = resolve_data_arg_type(checker, callee_name.as_deref(), args, pipe_lhs);
         if let Some(XrType::DataFrame(schema)) = data_ty {
             validate_formula_columns_against_schema(checker, args, &schema);
@@ -570,16 +570,28 @@ pub(crate) fn check_call(
             }
         }
         if let Some(name) = callee_name.as_deref()
-            && let Some(inferred) =
-                crate::builtins::infer_builtin_call(name, &arg_types, args, checker.prog, pipe_lhs)
+            && let Some(inferred) = crate::builtins::infer_builtin_call(
+                name,
+                &arg_types,
+                args,
+                checker.prog,
+                checker.source,
+                pipe_lhs,
+            )
         {
             return inferred;
         }
         return resolve_contract_type(&sig.ret, &tvars);
     }
     if let Some(name) = callee_name.as_deref()
-        && let Some(inferred) =
-            crate::builtins::infer_builtin_call(name, &arg_types, args, checker.prog, pipe_lhs)
+        && let Some(inferred) = crate::builtins::infer_builtin_call(
+            name,
+            &arg_types,
+            args,
+            checker.prog,
+            checker.source,
+            pipe_lhs,
+        )
     {
         return inferred;
     }

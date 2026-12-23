@@ -1,0 +1,22 @@
+Package: xr
+Type: Package
+Title: Gradual Contracts and Static Toolchain Interface for 'Extended R'
+Version: 0.7.0
+Authors@R: person(
+    "Angel Luis", "Robles Fernandez",
+    email = "a.l.robles.fernandez@gmail.com",
+    role = c("aut", "cre")
+  )
+Description: Thin pure-R interface to the 'Extended R' ('xr') static contract
+    checker, formatter, pure-R transpiler, 'CRAN' package builder, 'Rd'
+    documentation generator, and static website builder. Automatically locates
+    a system 'xr' binary or downloads a SHA-256 verified prebuilt 'MIT'-licensed
+    binary into the standard user cache directory on demand, with zero compiled
+    code and zero 'libR' linkage.
+Depends: R (>= 4.0.0)
+Imports: tools, utils
+License: MIT + file LICENSE
+Encoding: UTF-8
+URL: https://alrobles.github.io/xr/, https://github.com/alrobles/xr
+BugReports: https://github.com/alrobles/xr/issues
+RoxygenNote: 7.3.2

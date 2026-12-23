@@ -57,3 +57,34 @@
 ### `M7` — `v0.4.0` Elevation: Gradual Contracts (`ADR-005`), `Kahan-SIMD8`, and Bidirectional R Bridge (`COMPLETED & CERTIFIED`)
 - **Scope:** SMT-free gradual contracts (*Sound-Modulo-Dynamic*), 4-level IEEE-754 lattice (`!finite`), `ContractEnv` + `DimUf` + `KernelProofCert` (`< 1 µs/fn`), 3-level `GuardSchedule` (`Elided`, `FusedSimdEpilogue`, `ClampedGather`), `D1-C` `kahan_simd8` by default, `D2-B` `R/*.{R,r,xr}` CRAN, `D3-B` structural fast-path (`SHALLOW_DUPLICATE_ATTRIB`), `--pure-r` donation, `utils::globalVariables`, and `XR0701–XR0703`.
 - **Specification and Evidence:** [ADR-005](ADR-005-gradual-contracts-and-native-simd.md), [Roadmap v0.4.0 (Issues #35–#39)](roadmap/XR_V0_4_0_GRADUAL_CONTRACTS_ROADMAP.md), [Release v0.4.0 Dossier](benchmarks/RELEASE_DOSSIER_V0_4_0.md), and `scripts/verify-v040-gates.sh`.
+
+---
+
+### `M8` — `v0.5.0` Scientific Computing Ergonomics (`COMPLETED & CERTIFIED`)
+- **Scope:** Interprocedural closure elision + single-fn `@native`, `Matrix<Numeric!finite>` two-pass reductions + stack `(val, grad)`, and `xr_verify_and_autofix` automated contract fuzzing (`T01`–`T10`).
+- **Evidence:** [ADR-006](ADR-006-scientific-ergonomics-v050.md), [Release v0.5.0 Dossier](benchmarks/RELEASE_DOSSIER_V0_5_0.md).
+
+---
+
+### `M9` — `v0.6.0` / `v0.6.1` `xr-doc` 4-Layer Stack & 3-OS R 4.5+ CRAN Compatibility (`COMPLETED & CERTIFIED`)
+- **Scope:** Pure-Rust `xr doc rd`, `xr doc render`, `xr site build/init-pages/deploy`, `EN`/`ES`/`PT` trilingual site + `llms.txt`, `xr-worker` IPC traps guide, and R 4.5+ CRAN C API compatibility (`Rf_isObject`, `Rf_isS4`, `ANY_ATTRIB` + `R_mapAttrib`).
+- **Evidence:** [ADR-007](ADR-007-xr-doc-literate-and-site-stack.md), [Release v0.6.0 Dossier](benchmarks/RELEASE_DOSSIER_V0_6_0.md).
+
+---
+
+### `M10` — `v0.7.0` Zero-Friction Distribution, S3/`List<{...}>` Contracts, & Tier-1 Scientific Stubs (`COMPLETED & CERTIFIED`)
+- **Scope (`Option A = P1 + P4`):**
+  - **`P1` (60-Second Distribution):** 1-line Unix (`install.sh`) & Windows PowerShell (`install.ps1`) SHA-256 verified installers hosted on `xr-site` & GitHub Releases (`publish-release`), reusable GitHub Action (`alrobles/xr@v0.7.0`), and thin MIT pure-R wrapper package (`r-pkg/xr/`, `0% libR` FFI, `R CMD check --as-cran` clean, `r-universe` `packages.json`).
+  - **`P4` (Scientific Precision):** Structural `List<{ field: Type, ..R }>` and S3-tagged `S3<"class", { ... }>` records with `$` / `[[` / `list()` / `structure()` inference & `.d.xr` stub round-trip; curated Tier-1 `.d.xr` stubs (`stats` merged into `tier0_env()`, `Matrix`, `terra`, `sf`, `data.table`) + `xr-stubgen` default-type preservation; `_xrsite.yml` `ThemeConfig` + CST-based `.xr` dual-tab detection; and 16-package third-party CRAN corpus gate (`0` panics, `0%` false positives).
+- **Evidence:** [Release v0.7.0 Dossier](benchmarks/RELEASE_DOSSIER_V0_7_0.md).
+
+---
+
+## Stability Matrix (`v0.7.0` -> `v1.0.0`)
+
+| Surface | Status (`v0.7.0`) | Compatibility Promise |
+|---|---|---|
+| Core CLI (`check`, `fmt`, `transpile`, `build`, `doc`, `site`, `mcp`, `lsp`) | **FROZEN** | `0` breaking flag/subcommand changes across `v0.7.x`–`v1.x` |
+| Diagnostic Schema (`xr.diagnostic.v1`) & Type Erasure (`--pure-r` / `--cran`) | **FROZEN** | Deterministic JSON schema & comment-preserving 1:1 erasure |
+| `xr-worker` IPC Isolation (`0% libR` in `xr`) | **FROZEN** | `ADR-003` clean-room boundary |
+| `@native` Kernel Coverage & `S3`/`List` Type Inference | **EVOLVING** | Additive precision improvements only (`< 1%` CRAN FP gate) |

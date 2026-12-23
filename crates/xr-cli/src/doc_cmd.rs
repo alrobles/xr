@@ -136,6 +136,7 @@ pub fn cmd_doc(action: DocSubcommand) -> anyhow::Result<ExitCode> {
                 toc: &page.toc,
                 sidebar_extra_html: "",
                 has_math: page.has_math,
+                config: None,
             });
             let dst = out.unwrap_or_else(|| file.with_extension("html"));
             fs::write(&dst, html)?;

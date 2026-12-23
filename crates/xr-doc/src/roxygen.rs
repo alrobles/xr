@@ -374,6 +374,7 @@ pub fn extract_topics_from_source(
                     | xr_hir::HirTypeExpr::NoNa { range, .. }
                     | xr_hir::HirTypeExpr::Nullable { range, .. }
                     | xr_hir::HirTypeExpr::DataFrame { range, .. }
+                    | xr_hir::HirTypeExpr::Record { range, .. }
                     | xr_hir::HirTypeExpr::Formula { range, .. }
                     | xr_hir::HirTypeExpr::Scoped { range, .. }
                     | xr_hir::HirTypeExpr::Null(range) => slice_range(source, *range),
@@ -411,6 +412,7 @@ pub fn extract_topics_from_source(
                 | xr_hir::HirTypeExpr::NoNa { range, .. }
                 | xr_hir::HirTypeExpr::Nullable { range, .. }
                 | xr_hir::HirTypeExpr::DataFrame { range, .. }
+                | xr_hir::HirTypeExpr::Record { range, .. }
                 | xr_hir::HirTypeExpr::Formula { range, .. }
                 | xr_hir::HirTypeExpr::Scoped { range, .. }
                 | xr_hir::HirTypeExpr::Null(range) => *range,

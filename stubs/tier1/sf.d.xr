@@ -1,0 +1,64 @@
+# Tier-1 curated scientific type stubs for `sf` (`xr v0.7.0`)
+
+st_sf <- function(...: Dynamic, agr: Dynamic? = NULL, row.names: Dynamic? = NULL, stringsAsFactors: Logical = FALSE, crs: Dynamic? = NULL, precision: Numeric? = NULL, sf_column_name: Character? = NULL, check_ring_dir: Logical = FALSE, sfc_last: Logical = TRUE): S3<"sf"> { structure(list(), class = "sf") }
+st_sfc <- function(..., crs: Dynamic? = NULL, precision: Numeric = 0, check_ring_dir: Logical = FALSE): S3<"sfc"> { structure(list(), class = "sfc") }
+st_point <- function(x: Numeric = 0.0, dim: Character = "XYZ"): S3<"sfg"> { structure(list(), class = "sfg") }
+st_multipoint <- function(x: Dynamic = matrix(0.0), dim: Character = "XYZ"): S3<"sfg"> { structure(list(), class = "sfg") }
+st_linestring <- function(x: Dynamic = matrix(0.0), dim: Character = "XYZ"): S3<"sfg"> { structure(list(), class = "sfg") }
+st_multilinestring <- function(x: Dynamic = list(), dim: Character = "XYZ"): S3<"sfg"> { structure(list(), class = "sfg") }
+st_polygon <- function(x: Dynamic = list(), dim: Character = "XYZ"): S3<"sfg"> { structure(list(), class = "sfg") }
+st_multipolygon <- function(x: Dynamic = list(), dim: Character = "XYZ"): S3<"sfg"> { structure(list(), class = "sfg") }
+
+st_read <- function(dsn: Character, layer: Character? = NULL, ...: Dynamic, query: Character? = NULL, quiet: Logical = FALSE): S3<"sf"> { structure(list(), class = "sf") }
+read_sf <- function(..., quiet: Logical = TRUE, stringsAsFactors: Logical = FALSE, as_tibble: Logical = TRUE): S3<"sf"> { structure(list(), class = "sf") }
+st_write <- function(obj: Dynamic, dsn: Character, layer: Character? = NULL, ...: Dynamic, append: Logical = NA, delete_dsn: Logical = FALSE, delete_layer: Logical = FALSE, quiet: Logical = FALSE): Dynamic { obj }
+write_sf <- function(obj: Dynamic, dsn: Character, layer: Character? = NULL, ...: Dynamic, quiet: Logical = TRUE): Dynamic { obj }
+
+st_as_sf <- function(x: Dynamic, ...: Dynamic): S3<"sf"> { structure(list(), class = "sf") }
+st_as_sfc <- function(x: Dynamic, ...: Dynamic): S3<"sfc"> { structure(list(), class = "sfc") }
+st_as_text <- function(x: Dynamic, ...: Dynamic): Character { "" }
+st_as_binary <- function(x: Dynamic, ...: Dynamic): Dynamic { NULL }
+st_crs <- function(x: Dynamic, ...: Dynamic): S3<"crs"> { structure(list(), class = "crs") }
+st_set_crs <- function(x: Dynamic, value: Dynamic): Dynamic { x }
+st_transform <- function(x: S3<"sf">, crs: Dynamic, ...: Dynamic): S3<"sf"> { x }
+st_bbox <- function(obj: Dynamic, ...: Dynamic): Numeric!na { 0.0 }
+st_geometry <- function(obj: Dynamic, ...: Dynamic): S3<"sfc"> { structure(list(), class = "sfc") }
+st_set_geometry <- function(x: Dynamic, value: Dynamic): S3<"sf"> { structure(list(), class = "sf") }
+st_drop_geometry <- function(x: S3<"sf">): DataFrame { data.frame() }
+st_coordinates <- function(x: Dynamic, ...: Dynamic): Matrix<Numeric> { matrix(0.0) }
+st_is_valid <- function(x: Dynamic, ...: Dynamic): Logical { TRUE }
+st_make_valid <- function(x: Dynamic, ...: Dynamic): Dynamic { x }
+st_is_empty <- function(x: Dynamic): Logical!na { FALSE }
+st_dimension <- function(x: Dynamic, NA_if_empty: Logical = TRUE): Integer { 0L }
+st_geometry_type <- function(x: Dynamic, by_geometry: Logical = TRUE): Character { "" }
+st_area <- function(x: Dynamic, ...: Dynamic): Numeric { 0.0 }
+st_length <- function(x: Dynamic, ...: Dynamic): Numeric { 0.0 }
+st_distance <- function(x: Dynamic, y: Dynamic? = NULL, ...: Dynamic): Matrix<Numeric> { matrix(0.0) }
+st_buffer <- function(x: Dynamic, dist: Numeric, ...: Dynamic): Dynamic { x }
+st_centroid <- function(x: Dynamic, of_largest_polygon: Logical = FALSE): Dynamic { x }
+st_point_on_surface <- function(x: Dynamic): Dynamic { x }
+st_simplify <- function(x: Dynamic, preserveTopology: Logical = FALSE, dTolerance: Numeric = 0): Dynamic { x }
+st_convex_hull <- function(x: Dynamic): Dynamic { x }
+st_union <- function(x: Dynamic, y: Dynamic? = NULL, ...: Dynamic): Dynamic { x }
+st_combine <- function(x: Dynamic): S3<"sfc"> { structure(list(), class = "sfc") }
+st_intersection <- function(x: Dynamic, y: Dynamic? = NULL, ...: Dynamic): Dynamic { x }
+st_difference <- function(x: Dynamic, y: Dynamic? = NULL, ...: Dynamic): Dynamic { x }
+st_sym_difference <- function(x: Dynamic, y: Dynamic? = NULL, ...: Dynamic): Dynamic { x }
+st_crop <- function(x: Dynamic, y: Dynamic, ...: Dynamic): Dynamic { x }
+
+st_intersects <- function(x: Dynamic, y: Dynamic? = NULL, sparse: Logical = TRUE, ...: Dynamic): Dynamic { NULL }
+st_contains <- function(x: Dynamic, y: Dynamic? = NULL, sparse: Logical = TRUE, ...: Dynamic): Dynamic { NULL }
+st_within <- function(x: Dynamic, y: Dynamic? = NULL, sparse: Logical = TRUE, ...: Dynamic): Dynamic { NULL }
+st_touches <- function(x: Dynamic, y: Dynamic? = NULL, sparse: Logical = TRUE, ...: Dynamic): Dynamic { NULL }
+st_overlaps <- function(x: Dynamic, y: Dynamic? = NULL, sparse: Logical = TRUE, ...: Dynamic): Dynamic { NULL }
+st_equals <- function(x: Dynamic, y: Dynamic? = NULL, sparse: Logical = TRUE, ...: Dynamic): Dynamic { NULL }
+st_disjoint <- function(x: Dynamic, y: Dynamic? = NULL, sparse: Logical = TRUE, ...: Dynamic): Dynamic { NULL }
+st_covers <- function(x: Dynamic, y: Dynamic? = NULL, sparse: Logical = TRUE, ...: Dynamic): Dynamic { NULL }
+st_covered_by <- function(x: Dynamic, y: Dynamic? = NULL, sparse: Logical = TRUE, ...: Dynamic): Dynamic { NULL }
+
+st_join <- function(x: S3<"sf">, y: S3<"sf">, join: Function? = NULL, ...: Dynamic, left: Logical = TRUE, largest: Logical = FALSE): S3<"sf"> { x }
+st_filter <- function(x: S3<"sf">, y: Dynamic, ...: Dynamic, .predicate: Function? = NULL): S3<"sf"> { x }
+st_sample <- function(x: Dynamic, size: Numeric, type: Character = "random", exact: Logical = TRUE, ...: Dynamic): S3<"sfc"> { structure(list(), class = "sfc") }
+st_make_grid <- function(x: Dynamic, cellsize: Numeric? = NULL, offset: Numeric? = NULL, n: Integer = 10L, crs: Dynamic? = NULL, what: Character = "polygons", square: Logical = TRUE, flat_topped: Logical = FALSE): S3<"sfc"> { structure(list(), class = "sfc") }
+st_cast <- function(x: Dynamic, to: Character, ...: Dynamic): Dynamic { x }
+st_zm <- function(x: Dynamic, drop: Logical = TRUE, what: Character = "ZM"): Dynamic { x }

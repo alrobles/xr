@@ -68,7 +68,7 @@ fn unwrap_type(ty: &HirTypeExpr) -> (BaseKind, bool, bool, Vec<String>) {
             "DataFrame" => (BaseKind::DataFrame, false, false, Vec::new()),
             _ => (BaseKind::Unknown, false, false, Vec::new()),
         },
-        HirTypeExpr::DataFrame { fields, .. } => {
+        HirTypeExpr::DataFrame { fields, .. } | HirTypeExpr::Record { fields, .. } => {
             let cols = fields.iter().map(|(f, _, _)| f.clone()).collect();
             (BaseKind::DataFrame, false, false, cols)
         }

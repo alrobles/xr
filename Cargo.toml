@@ -19,7 +19,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.6.1"
+version = "0.7.0"
 authors = ["Angel Luis Robles Fernandez"]
 edition = "2024"
 rust-version = "1.89"

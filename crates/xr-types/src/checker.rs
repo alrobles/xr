@@ -4,9 +4,8 @@ use std::sync::OnceLock;
 
 use rustc_hash::FxHashMap;
 use xr_diagnostic::{
-    CandidateFix, Certainty, CompilerPhase, DiagnosticFacts, DiagnosticIr, FactType,
-    FixApplicability, ResolutionMode, Severity, SourceLineIndex, SymbolKind, TextEdit,
-    base_manifest,
+    Certainty, CompilerPhase, DiagnosticFacts, DiagnosticIr, FactType, ResolutionMode, Severity,
+    SourceLineIndex, SymbolKind, base_manifest,
 };
 use xr_hir::{
     ExprId, HirBinOp, HirExprKind, HirLitKind, HirProgram, HirStmt, HirTypeExpr, HirUnOp,
@@ -14,9 +13,10 @@ use xr_hir::{
 };
 use xr_syntax::{RParserOptions, TextRange, parse};
 
-use crate::types::{FnParamSig, FnSig, NaRefinement, RowPresence, RowSchema, XrType};
+use crate::types::{FnParamSig, FnSig, NaRefinement, RowSchema, XrType};
 
 const TIER0_CORE_DXR: &str = include_str!("../../../stubs/tier0/core.d.xr");
+const TIER1_STATS_DXR: &str = include_str!("../../../stubs/tier1/stats.d.xr");
 
 pub(crate) struct Tier0Env {
     pub(crate) aliases: FxHashMap<String, XrType>,
@@ -31,9 +31,17 @@ pub(crate) fn tier0_env() -> &'static Tier0Env {
         let mut checker = Checker::new("<tier0>", TIER0_CORE_DXR, 0, &prog);
         checker.check_stmts(&prog.stmts);
         crate::native_check::validate_native_program(&mut checker);
+
+        let stats_parsed = parse(TIER1_STATS_DXR, RParserOptions::default());
+        let stats_prog = lower_program(&stats_parsed.syntax());
+        let mut stats_checker = Checker::new("<tier1:stats>", TIER1_STATS_DXR, 0, &stats_prog);
+        stats_checker.aliases = checker.aliases;
+        stats_checker.env = checker.env;
+        stats_checker.check_stmts(&stats_prog.stmts);
+
         Tier0Env {
-            aliases: checker.aliases,
-            bindings: checker.env,
+            aliases: stats_checker.aliases,
+            bindings: stats_checker.env,
         }
     })
 }
@@ -177,6 +185,24 @@ impl<'a> Checker<'a> {
                     open_row_var: open_tail.clone(),
                 })
             }
+            HirTypeExpr::Record {
+                s3_class,
+                fields,
+                open_tail,
+                ..
+            } => {
+                let resolved_fields = fields
+                    .iter()
+                    .map(|(n, t, _)| (n.clone(), self.resolve_type_expr(t)))
+                    .collect();
+                XrType::Record {
+                    s3_class: s3_class.clone(),
+                    schema: RowSchema {
+                        fields: resolved_fields,
+                        open_row_var: open_tail.clone(),
+                    },
+                }
+            }
             HirTypeExpr::Formula {
                 response,
                 terms,
@@ -208,8 +234,15 @@ impl<'a> Checker<'a> {
                     fields: Vec::new(),
                     open_row_var: Some(None),
                 }),
+                "List" => XrType::Record {
+                    s3_class: None,
+                    schema: RowSchema {
+                        fields: Vec::new(),
+                        open_row_var: Some(None),
+                    },
+                },
                 "Null" | "NULL" => XrType::Null,
-                "Dynamic" | "Any" | "List" | "Function" | "Environment" | "Raw" | "Complex" => {
+                "Dynamic" | "Any" | "Function" | "Environment" | "Raw" | "Complex" => {
                     XrType::Dynamic
                 }
                 other => {
@@ -568,17 +601,7 @@ impl<'a> Checker<'a> {
                 ..
             } => {
                 let rhs_ty = self.infer_expr(*value);
-                if let HirExprKind::Ident(df_name) = &self.prog.expr(*base).kind
-                    && let Some(XrType::DataFrame(mut schema)) = self.env.get(df_name).cloned()
-                {
-                    if let Some((_, existing)) = schema.fields.iter_mut().find(|(c, _)| c == column)
-                    {
-                        *existing = rhs_ty.clone();
-                    } else {
-                        schema.fields.push((column.clone(), rhs_ty.clone()));
-                    }
-                    self.env.insert(df_name.clone(), XrType::DataFrame(schema));
-                }
+                self.apply_assign_column(*base, column, &rhs_ty);
                 rhs_ty
             }
             HirExprKind::ExtractDollar {
@@ -675,60 +698,5 @@ impl<'a> Checker<'a> {
             Vec::new(),
         ));
         XrType::Dynamic
-    }
-
-    pub(crate) fn check_extract_dollar(
-        &mut self,
-        base_ty: &XrType,
-        column: &str,
-        col_range: TextRange,
-    ) -> XrType {
-        let XrType::DataFrame(schema) = base_ty else {
-            return XrType::Dynamic;
-        };
-        match schema.lookup(column) {
-            RowPresence::Present(ty) => ty.clone(),
-            RowPresence::UnknownInOpenRow => XrType::Dynamic,
-            RowPresence::Absent => {
-                let span = self.index.span_for_range(self.file, col_range);
-                let fixes = schema
-                    .closest_column(column)
-                    .map(|suggestion| {
-                        vec![CandidateFix {
-                            title: format!("Replace absent column '{column}' with '{suggestion}'"),
-                            applicability: FixApplicability::MachineApplicable,
-                            preserves_comments: true,
-                            edits: vec![TextEdit {
-                                span: span.clone(),
-                                replacement: suggestion.to_string(),
-                            }],
-                        }]
-                    })
-                    .unwrap_or_default();
-
-                self.diagnostics.push(DiagnosticIr::with_fixes(
-                    "XR0201",
-                    Severity::Error,
-                    CompilerPhase::Typecheck,
-                    self.document_version,
-                    format!("Column '{column}' is absent in closed DataFrame schema"),
-                    span,
-                    Vec::new(),
-                    DiagnosticFacts {
-                        fact_type: FactType::MissingColumn,
-                        symbol_kind: SymbolKind::Local,
-                        resolution_mode: ResolutionMode::Lexical,
-                        certainty: Certainty::ProvenClosedProfile,
-                        expected: Some(base_ty.display_name()),
-                        found: Some(column.to_string()),
-                        column: Some(column.to_string()),
-                        symbol: None,
-                        detail: None,
-                    },
-                    fixes,
-                ));
-                XrType::Dynamic
-            }
-        }
     }
 }

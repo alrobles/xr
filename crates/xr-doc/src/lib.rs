@@ -6,6 +6,7 @@ pub mod literate;
 pub mod markdown;
 pub mod roxygen;
 pub mod site;
+pub mod site_config;
 pub mod site_deploy;
 pub mod site_pages;
 pub mod site_ref_i18n;

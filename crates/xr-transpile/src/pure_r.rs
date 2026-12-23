@@ -324,6 +324,24 @@ pub(crate) fn collect_fn_synthesized_stopifnot_clauses(
                         ));
                     }
                 }
+                HirTypeExpr::Record {
+                    s3_class, fields, ..
+                } => {
+                    if let Some(cls) = s3_class {
+                        push_clause(format!("inherits({}, \"{cls}\")", p.name));
+                    } else {
+                        push_clause(format!("is.list({})", p.name));
+                    }
+                    if !fields.is_empty() {
+                        let cols: Vec<String> =
+                            fields.iter().map(|(f, _, _)| format!("\"{f}\"")).collect();
+                        push_clause(format!(
+                            "all(c({}) %in% names({}))",
+                            cols.join(", "),
+                            p.name
+                        ));
+                    }
+                }
                 _ => {}
             }
             if is_integer_type(&resolved) {

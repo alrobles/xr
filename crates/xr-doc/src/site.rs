@@ -11,6 +11,7 @@ use crate::i18n::{Locale, resolve_localized_path};
 use crate::literate::{EvaluatedDoc, evaluate_literate_doc};
 use crate::markdown::{MarkdownRenderOpts, RenderedPage, render_evaluated_doc, render_markdown};
 use crate::roxygen::{DocTopic, extract_package_topics};
+use crate::site_config::SiteConfig;
 use crate::site_pages::{build_llms_txt, render_topic_page, rewrite_workspace_href};
 use crate::site_ref_i18n::build_xr_reference_pages;
 use crate::site_theme::{NavLink, PageShell, SITE_CSS, SITE_JS, wrap_html_page};
@@ -32,17 +33,19 @@ struct SearchEntry {
     text: String,
 }
 
-struct SiteAcc {
+struct SiteAcc<'a> {
     locale: Locale,
+    config: &'a SiteConfig,
     search: Vec<SearchEntry>,
     llms: Vec<(String, String, String)>,
     pages_written: usize,
 }
 
-impl SiteAcc {
-    fn new(locale: Locale) -> Self {
+impl<'a> SiteAcc<'a> {
+    fn new(locale: Locale, config: &'a SiteConfig) -> Self {
         Self {
             locale,
+            config,
             search: Vec::new(),
             llms: Vec::new(),
             pages_written: 0,
@@ -77,6 +80,7 @@ impl SiteAcc {
             toc: &rendered.toc,
             sidebar_extra_html: sidebar_extra,
             has_math: rendered.has_math,
+            config: Some(self.config),
         });
         let dst = out_dir.join(format!("{}{}", self.locale.dir_prefix(), rel_href));
         if let Some(p) = dst.parent() {
@@ -203,6 +207,27 @@ pub fn build_site(
     fs::write(out_dir.join(".nojekyll"), "")?;
 
     let is_workspace = project_dir.join("crates/xr-cli").is_dir();
+    if is_workspace {
+        for script in ["install.sh", "install.ps1"] {
+            let src = project_dir.join("scripts").join(script);
+            if src.is_file() {
+                let _ = fs::copy(&src, out_dir.join(script));
+            }
+        }
+    }
+    let desc_author = if !is_workspace {
+        fs::read_to_string(project_dir.join("DESCRIPTION"))
+            .ok()
+            .and_then(|raw| {
+                raw.lines()
+                    .find(|l| l.starts_with("Author:"))
+                    .map(|l| l.trim_start_matches("Author:").trim().to_string())
+            })
+    } else {
+        None
+    };
+    let site_config = SiteConfig::load_from_dir(project_dir, desc_author.as_deref(), is_workspace);
+
     let mut eval_cache: BTreeMap<PathBuf, EvaluatedDoc> = BTreeMap::new();
     let pkg_topics = if is_workspace {
         None
@@ -218,7 +243,7 @@ pub fn build_site(
     let mut en_llms: Vec<(String, String, String)> = Vec::new();
 
     for locale in Locale::ALL {
-        let mut acc = SiteAcc::new(locale);
+        let mut acc = SiteAcc::new(locale, &site_config);
         let (title, summary, t_cnt, a_cnt) = if is_workspace {
             build_workspace_site(project_dir, out_dir, eval_chunks, &mut eval_cache, &mut acc)?
         } else {
@@ -268,7 +293,11 @@ fn build_workspace_site(
 ) -> anyhow::Result<(String, String, usize, usize)> {
     let locale = acc.locale;
     let ui = locale.strings();
-    let site_title = "xr (Extended R)".to_string();
+    let site_title = acc
+        .config
+        .title
+        .clone()
+        .unwrap_or_else(|| "xr (Extended R)".to_string());
     let summary = ui.site_summary;
     let (vignettes, md_docs, article_stems) = collect_workspace_articles(root)?;
 
@@ -295,14 +324,19 @@ fn build_workspace_site(
     home_page.html = format!("{kpis}{}", home_page.html);
     let home_side = format!(
         r#"<div class="xr-side-box">
-  <div class="xr-side-title">Toolchain xr v0.6.1</div>
+  <div class="xr-side-title">Toolchain xr v{}</div>
   <div><strong>{}:</strong> Angel Luis Robles Fernandez</div>
   <div><strong>{}:</strong> MIT (<code>ADR-003</code>)</div>
   <div><strong>{}:</strong> CRAN, Pure R, <code>.Rd</code>, <code>xr site</code></div>
   <div><a href="manual/index.html">{}</a></div>
   <div><a href="articles/getting-started.html">{}</a></div>
 </div>"#,
-        ui.side_author, ui.side_license, ui.side_targets, ui.side_manual, ui.side_getting_started
+        env!("CARGO_PKG_VERSION"),
+        ui.side_author,
+        ui.side_license,
+        ui.side_targets,
+        ui.side_manual,
+        ui.side_getting_started
     );
     acc.write_page(
         out_dir,

@@ -2,6 +2,7 @@
 
 use std::collections::BTreeSet;
 
+use xr_syntax::{RParserOptions, RSyntaxKind, parse};
 use xr_transpile::transpile_xr_to_pure_r;
 
 use crate::highlight::{escape_html, highlight_code};
@@ -353,17 +354,7 @@ impl<'a, 'b> RenderCtx<'a, 'b> {
         self.card_counter += 1;
         let cid = self.card_counter;
         let l = lang.trim().to_ascii_lowercase();
-        let is_xr_like = l == "xr"
-            || (l == "r"
-                && (code.contains(": Numeric")
-                    || code.contains(": Integer")
-                    || code.contains(": Logical")
-                    || code.contains(": Matrix")
-                    || code.contains(": DataFrame")
-                    || code.contains("<:")
-                    || code.contains("# @native")
-                    || code.contains("# @requires")
-                    || code.contains("# @ensures")));
+        let is_xr_like = l == "xr" || (l == "r" && has_xr_syntax_constructs(code));
 
         let pure_opt = if let Some(pr) = explicit_pure_r {
             (pr.trim() != code.trim()).then(|| pr.to_string())
@@ -596,4 +587,27 @@ fn parse_table_aligns(s: &str) -> Vec<&'static str> {
 
 fn strip_inline_md(s: &str) -> String {
     s.replace("**", "").replace('`', "")
+}
+
+fn has_xr_syntax_constructs(code: &str) -> bool {
+    let parsed = parse(code, RParserOptions::default());
+    let root = parsed.syntax();
+    if root.descendants().any(|n| {
+        matches!(
+            n.kind(),
+            RSyntaxKind::XR_TYPE_ANNOTATION
+                | RSyntaxKind::XR_LOCAL_TYPE_BIND
+                | RSyntaxKind::XR_TYPE_DECL
+                | RSyntaxKind::XR_TURBOFISH_TYPE_ARGS
+                | RSyntaxKind::XR_TYPE_EXPR
+                | RSyntaxKind::XR_ROW_SCHEMA
+        )
+    }) {
+        return true;
+    }
+    code.lines().any(|l| {
+        let t = l.trim_start();
+        t.starts_with('#')
+            && (t.contains("@native") || t.contains("@requires") || t.contains("@ensures"))
+    })
 }

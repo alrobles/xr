@@ -12,6 +12,7 @@ mod linter_contracts;
 pub mod native_check;
 mod native_layout;
 pub mod pkg_env;
+mod record_types;
 pub mod types;
 
 pub use checker::{CheckedProgram, check_program, check_program_with_bindings};

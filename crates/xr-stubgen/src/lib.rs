@@ -66,6 +66,8 @@ pub const TOP_50_CRAN_PACKAGES: &[&str] = &[
     "hms",
 ];
 
+pub const TIER1_SCIENTIFIC_PACKAGES: &[&str] = &["stats", "Matrix", "terra", "sf", "data.table"];
+
 const RESERVED_IDENTIFIERS: &[&str] = &[
     "if",
     "else",
@@ -283,7 +285,7 @@ pub fn harvest_packages(
                         if pf.len() < 3 {
                             continue;
                         }
-                        let (pname, _pty, pdef) = (pf[0], pf[1], pf[2]);
+                        let (pname, pty, pdef) = (pf[0], pf[1], pf[2]);
                         if pname == "..." {
                             if p_seen.insert("...".to_string()) {
                                 p_rendered.push("...: Dynamic".to_string());
@@ -293,10 +295,11 @@ pub fn harvest_packages(
                         if !is_valid_xr_ident(pname) || !p_seen.insert(pname.to_string()) {
                             continue;
                         }
+                        let safe_ty = infer_safe_stub_param_type(pname, pty);
                         if pdef == "NONE" {
-                            p_rendered.push(format!("{pname}: Dynamic"));
+                            p_rendered.push(format!("{pname}: {safe_ty}"));
                         } else {
-                            p_rendered.push(format!("{pname}: Dynamic = {pdef}"));
+                            p_rendered.push(format!("{pname}: {safe_ty} = {pdef}"));
                         }
                     }
                     lines.push(format!(
@@ -375,4 +378,36 @@ pub fn harvest_packages(
         serde_json::to_string_pretty(&manifest)?,
     )?;
     Ok(manifest)
+}
+
+fn infer_safe_stub_param_type(pname: &str, pty: &str) -> &'static str {
+    match pty.trim() {
+        "Dynamic?" => "Dynamic?",
+        "Numeric" | "Integer" => "Numeric?",
+        "Logical"
+            if matches!(
+                pname,
+                "na.rm"
+                    | "log"
+                    | "log.p"
+                    | "lower.tail"
+                    | "decreasing"
+                    | "drop"
+                    | "exact"
+                    | "quiet"
+                    | "quietly"
+                    | "verbose"
+                    | "recursive"
+                    | "overwrite"
+                    | "append"
+                    | "fixed"
+                    | "perl"
+                    | "ignore.case"
+                    | "useBytes"
+            ) =>
+        {
+            "Logical"
+        }
+        _ => "Dynamic",
+    }
 }

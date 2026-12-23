@@ -3,6 +3,7 @@
 use crate::highlight::escape_html;
 use crate::i18n::Locale;
 use crate::markdown::TocItem;
+use crate::site_config::SiteConfig;
 
 #[derive(Debug, Clone)]
 pub struct NavLink {
@@ -24,6 +25,7 @@ pub struct PageShell<'a> {
     pub toc: &'a [TocItem],
     pub sidebar_extra_html: &'a str,
     pub has_math: bool,
+    pub config: Option<&'a SiteConfig>,
 }
 
 pub fn wrap_html_page(p: &PageShell<'_>) -> String {
@@ -94,6 +96,52 @@ pub fn wrap_html_page(p: &PageShell<'_>) -> String {
         ""
     };
 
+    let custom_accent_css = p
+        .config
+        .and_then(|c| {
+            let mut rules = Vec::new();
+            if let Some(ref a) = c.accent {
+                rules.push(format!(":root {{ --accent: {}; }}", escape_html(a)));
+            }
+            if let Some(ref ad) = c.accent_dark {
+                rules.push(format!("html.dark {{ --accent: {}; }}", escape_html(ad)));
+            }
+            (!rules.is_empty()).then(|| format!("  <style>{}</style>", rules.join(" ")))
+        })
+        .unwrap_or_default();
+    let head_extra = p.config.and_then(|c| c.head_extra.as_deref()).unwrap_or("");
+    let github_nav_btn = p
+        .config
+        .and_then(|c| c.github_url.as_deref())
+        .map(|u| {
+            format!(
+                "<a class=\"xr-btn-ghost\" href=\"{}\" target=\"_blank\" rel=\"noopener\">GitHub</a>",
+                escape_html(u)
+            )
+        })
+        .unwrap_or_default();
+    let default_mode_attr = p
+        .config
+        .and_then(|c| c.default_code_mode.as_deref())
+        .map(|m| format!(" data-default-mode=\"{}\"", escape_html(m)))
+        .unwrap_or_default();
+    let footer_author_part = if let Some(custom_footer) = p.config.and_then(|c| c.footer.as_deref())
+    {
+        escape_html(custom_footer)
+    } else if let Some(author) = p.config.and_then(|c| c.author.as_deref()) {
+        format!(
+            "{authored_by} <strong>{}</strong> · {built_with} <code>xr site</code> (<code>0% libR</code>, MIT)",
+            escape_html(author),
+            authored_by = escape_html(ui.footer_authored_by),
+            built_with = escape_html(ui.footer_built_with),
+        )
+    } else {
+        format!(
+            "{built_with} <code>xr site</code> (<code>0% libR</code>, MIT)",
+            built_with = escape_html(ui.footer_built_with),
+        )
+    };
+
     format!(
         r#"<!DOCTYPE html>
 <html lang="{lang_code}">
@@ -102,9 +150,11 @@ pub fn wrap_html_page(p: &PageShell<'_>) -> String {
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{page_title} — {site_title}</title>
   <link rel="stylesheet" href="{sr}assets/xrsite.css">
+{custom_accent_css}
 {math_head}
+{head_extra}
 </head>
-<body data-locale="{lang_code}" data-locale-root="{lr}" data-site-root="{sr}" data-copy="{copy_btn}" data-copied="{copied_btn}" data-mode-xr="{mode_xr}" data-mode-r="{mode_pure_r}">
+<body data-locale="{lang_code}" data-locale-root="{lr}" data-site-root="{sr}" data-copy="{copy_btn}" data-copied="{copied_btn}" data-mode-xr="{mode_xr}" data-mode-r="{mode_pure_r}"{default_mode_attr}>
   <header class="xr-navbar">
     <div class="xr-nav-inner">
       <a class="xr-brand" href="{lr}index.html">{site_title}</a>
@@ -115,6 +165,7 @@ pub fn wrap_html_page(p: &PageShell<'_>) -> String {
         <div class="xr-locale-switch" role="group" aria-label="Language">
           {locale_links}
         </div>
+        {github_nav_btn}
         <button type="button" id="xr-global-lang" class="xr-btn-ghost" title="{mode_title}">{mode_xr}</button>
         <button type="button" id="xr-search-open" class="xr-btn-ghost" title="{search_btn} (/)">{search_btn} <kbd>/</kbd></button>
         <button type="button" id="xr-theme-toggle" class="xr-btn-ghost" aria-label="{theme_aria}">◐</button>
@@ -131,7 +182,7 @@ pub fn wrap_html_page(p: &PageShell<'_>) -> String {
     </aside>
   </div>
   <footer class="xr-footer">
-    <div>{authored_by} <strong>Angel Luis Robles Fernandez</strong> · {built_with} <code>xr site</code> (<code>0% libR</code>, MIT) · <a href="{sr}llms.txt">llms.txt</a></div>
+    <div>{footer_author_part} · <a href="{sr}llms.txt">llms.txt</a></div>
   </footer>
   <div id="xr-search-modal" class="xr-modal hidden" aria-hidden="true">
     <div class="xr-modal-card">
@@ -154,8 +205,6 @@ pub fn wrap_html_page(p: &PageShell<'_>) -> String {
         mode_title = escape_html(ui.mode_title),
         search_btn = escape_html(ui.search_btn),
         theme_aria = escape_html(ui.theme_aria),
-        authored_by = escape_html(ui.footer_authored_by),
-        built_with = escape_html(ui.footer_built_with),
         search_placeholder = escape_html(ui.search_placeholder),
     )
 }

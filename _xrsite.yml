@@ -1,0 +1,7 @@
+title: "xr (Extended R)"
+author: "Angel Luis Robles Fernandez"
+github_url: "https://github.com/alrobles/xr"
+theme:
+  accent: "#0f62fe"
+  accent_dark: "#58a6ff"
+  default_code_mode: "xr"

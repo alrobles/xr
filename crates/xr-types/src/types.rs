@@ -100,6 +100,10 @@ pub enum XrType {
     Nullable(Box<XrType>),
     Matrix(Box<XrType>),
     DataFrame(RowSchema),
+    Record {
+        s3_class: Option<String>,
+        schema: RowSchema,
+    },
     Formula,
     TypedFormula {
         response: Box<XrType>,
@@ -142,6 +146,25 @@ impl XrType {
                 };
                 format!("DataFrame<{{ {} cols{open} }}>", row.fields.len())
             }
+            Self::Record { s3_class, schema } => {
+                let open = if schema.open_row_var.is_some() {
+                    ", .."
+                } else {
+                    ""
+                };
+                match s3_class {
+                    Some(cls) if schema.fields.is_empty() && schema.open_row_var.is_some() => {
+                        format!("S3<\"{cls}\">")
+                    }
+                    Some(cls) => {
+                        format!("S3<\"{cls}\", {{ {} fields{open} }}>", schema.fields.len())
+                    }
+                    None if schema.fields.is_empty() && schema.open_row_var.is_some() => {
+                        "List".to_string()
+                    }
+                    None => format!("List<{{ {} fields{open} }}>", schema.fields.len()),
+                }
+            }
             Self::Formula => "Formula".to_string(),
             Self::TypedFormula {
                 response,
@@ -165,19 +188,60 @@ impl XrType {
     pub fn detailed_schema_name(&self) -> String {
         match self {
             Self::DataFrame(row) if row.fields.len() <= 8 => {
-                let cols = row
-                    .fields
-                    .iter()
-                    .map(|(name, ty)| format!("{name}: {}", ty.display_name()))
-                    .collect::<Vec<_>>()
-                    .join(", ");
-                let open = if row.open_row_var.is_some() {
-                    ", .."
-                } else {
-                    ""
-                };
-                format!("DataFrame<{{ {cols}{open} }}>")
+                let cols = format_row_fields(row, false);
+                format!("DataFrame<{{ {cols} }}>")
             }
+            Self::Record { s3_class, schema } if schema.fields.len() <= 8 => match s3_class {
+                Some(cls) if schema.fields.is_empty() && schema.open_row_var.is_some() => {
+                    format!("S3<\"{cls}\">")
+                }
+                Some(cls) => {
+                    let cols = format_row_fields(schema, false);
+                    format!("S3<\"{cls}\", {{ {cols} }}>")
+                }
+                None if schema.fields.is_empty() && schema.open_row_var.is_some() => {
+                    "List".to_string()
+                }
+                None => {
+                    let cols = format_row_fields(schema, false);
+                    format!("List<{{ {cols} }}>")
+                }
+            },
+            _ => self.display_name(),
+        }
+    }
+
+    /// Renders a valid, re-parseable `.d.xr` type expression for stub generation.
+    #[must_use]
+    pub fn stub_type_syntax(&self) -> String {
+        match self {
+            Self::Nullable(inner) => format!("{}?", inner.stub_type_syntax()),
+            Self::Matrix(inner) => format!("Matrix<{}>", inner.stub_type_syntax()),
+            Self::DataFrame(row) => {
+                let cols = format_row_fields(row, true);
+                if cols.is_empty() {
+                    "DataFrame".to_string()
+                } else {
+                    format!("DataFrame<{{ {cols} }}>")
+                }
+            }
+            Self::Record { s3_class, schema } => match s3_class {
+                Some(cls) if schema.fields.is_empty() && schema.open_row_var.is_some() => {
+                    format!("S3<\"{cls}\">")
+                }
+                Some(cls) => {
+                    let cols = format_row_fields(schema, true);
+                    format!("S3<\"{cls}\", {{ {cols} }}>")
+                }
+                None if schema.fields.is_empty() && schema.open_row_var.is_some() => {
+                    "List".to_string()
+                }
+                None => {
+                    let cols = format_row_fields(schema, true);
+                    format!("List<{{ {cols} }}>")
+                }
+            },
+            Self::Function(_) => "Function".to_string(),
             _ => self.display_name(),
         }
     }
@@ -363,22 +427,72 @@ pub fn check_assignable(expected: &XrType, found: &XrType) -> AssignMismatch {
             check_assignable(exp_inner, f_inner)
         }
         (XrType::DataFrame(exp_row), XrType::DataFrame(f_row)) => {
-            for (name, exp_ty) in &exp_row.fields {
-                match f_row.lookup(name) {
-                    RowPresence::Present(f_ty) => {
-                        let sub = check_assignable(exp_ty, f_ty);
-                        if sub != AssignMismatch::Ok {
-                            return sub;
-                        }
-                    }
-                    RowPresence::Absent => return AssignMismatch::Incompatible,
-                    RowPresence::UnknownInOpenRow => {}
-                }
-            }
-            AssignMismatch::Ok
+            check_row_schema_assignable(exp_row, f_row)
         }
+        (
+            XrType::Record {
+                s3_class: exp_cls,
+                schema: exp_row,
+            },
+            XrType::Record {
+                s3_class: f_cls,
+                schema: f_row,
+            },
+        ) => {
+            if let Some(ec) = exp_cls
+                && f_cls.as_deref() != Some(ec.as_str())
+            {
+                return AssignMismatch::Incompatible;
+            }
+            check_row_schema_assignable(exp_row, f_row)
+        }
+        (
+            XrType::Record {
+                s3_class: None,
+                schema: exp_row,
+            },
+            XrType::DataFrame(f_row),
+        ) => check_row_schema_assignable(exp_row, f_row),
         _ => AssignMismatch::Incompatible,
     }
+}
+
+fn check_row_schema_assignable(exp_row: &RowSchema, f_row: &RowSchema) -> AssignMismatch {
+    for (name, exp_ty) in &exp_row.fields {
+        match f_row.lookup(name) {
+            RowPresence::Present(f_ty) => {
+                let sub = check_assignable(exp_ty, f_ty);
+                if sub != AssignMismatch::Ok {
+                    return sub;
+                }
+            }
+            RowPresence::Absent => return AssignMismatch::Incompatible,
+            RowPresence::UnknownInOpenRow => {}
+        }
+    }
+    AssignMismatch::Ok
+}
+
+fn format_row_fields(row: &RowSchema, for_stub: bool) -> String {
+    let mut parts: Vec<String> = row
+        .fields
+        .iter()
+        .map(|(name, ty)| {
+            let ty_str = if for_stub {
+                ty.stub_type_syntax()
+            } else {
+                ty.display_name()
+            };
+            format!("{name}: {ty_str}")
+        })
+        .collect();
+    if let Some(ref tail) = row.open_row_var {
+        match tail {
+            Some(v) if for_stub => parts.push(format!("..{v}")),
+            _ => parts.push("..".to_string()),
+        }
+    }
+    parts.join(", ")
 }
 
 fn levenshtein(a: &str, b: &str) -> usize {

@@ -32,6 +32,12 @@ pub enum HirTypeExpr {
         open_tail: Option<Option<String>>,
         range: TextRange,
     },
+    Record {
+        s3_class: Option<String>,
+        fields: Vec<(String, HirTypeExpr, TextRange)>,
+        open_tail: Option<Option<String>>,
+        range: TextRange,
+    },
     Formula {
         response: Box<HirTypeExpr>,
         terms: Box<HirTypeExpr>,

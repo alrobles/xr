@@ -1,0 +1,60 @@
+# Tier-1 curated scientific type stubs for `data.table` (`xr v0.7.0`)
+
+data.table <- function(...: Dynamic, keep.rownames: Dynamic = FALSE, check.names: Logical = FALSE, key: Character? = NULL, stringsAsFactors: Logical = FALSE): DataFrame { data.frame() }
+as.data.table <- function(x: Dynamic, keep.rownames: Dynamic = FALSE, ...: Dynamic): DataFrame { data.frame() }
+is.data.table <- function(x: Dynamic): Logical!na { FALSE }
+fread <- function(input: Character = "", file: Character? = NULL, text: Character? = NULL, cmd: Character? = NULL, sep: Character = "auto", dec: Character = ".", quote: Character = "\"", nrows: Numeric = Inf, header: Dynamic = "auto", na.strings: Character = "NA", stringsAsFactors: Logical = FALSE, verbose: Logical = FALSE, skip: Dynamic = 0L, select: Dynamic? = NULL, drop: Dynamic? = NULL, colClasses: Dynamic? = NULL, check.names: Logical = FALSE, encoding: Character = "unknown", strip.white: Logical = TRUE, fill: Logical = FALSE, blank.lines.skip: Logical = FALSE, key: Character? = NULL, showProgress: Logical = TRUE, data.table: Logical = TRUE, ...: Dynamic): DataFrame { data.frame() }
+fwrite <- function(x: Dynamic, file: Character = "", append: Logical = FALSE, quote: Dynamic = "auto", sep: Character = ",", eol: Character = "\n", na: Character = "", dec: Character = ".", row.names: Logical = FALSE, col.names: Logical = TRUE, qmethod: Character = "double", logical01: Logical = FALSE, ...: Dynamic): Dynamic { NULL }
+
+setDT <- function(x: Dynamic, keep.rownames: Dynamic = FALSE, key: Character? = NULL, check.names: Logical = FALSE): DataFrame { data.frame() }
+setDF <- function(x: Dynamic, rownames: Dynamic? = NULL): DataFrame { data.frame() }
+setkey <- function(x: Dynamic, ...: Dynamic, verbose: Logical = FALSE, physical: Logical = TRUE): Dynamic { x }
+setkeyv <- function(x: Dynamic, cols: Character?, verbose: Logical = FALSE, physical: Logical = TRUE): Dynamic { x }
+key <- function(x: Dynamic): Character? { NULL }
+haskey <- function(x: Dynamic): Logical!na { FALSE }
+setindex <- function(x: Dynamic, ...: Dynamic, verbose: Logical = FALSE): Dynamic { x }
+setindexv <- function(x: Dynamic, cols: Character?, verbose: Logical = FALSE): Dynamic { x }
+indices <- function(x: Dynamic, vectors: Logical = FALSE): Character? { NULL }
+setnames <- function(x: Dynamic, old: Dynamic, new: Character? = NULL, skip_absent: Logical = FALSE): Dynamic { x }
+setcolorder <- function(x: Dynamic, neworder: Dynamic = character()): Dynamic { x }
+setorder <- function(x: Dynamic, ...: Dynamic, na.last: Logical = FALSE): Dynamic { x }
+setorderv <- function(x: Dynamic, cols: Character, order: Integer = 1L, na.last: Logical = FALSE): Dynamic { x }
+set <- function(x: Dynamic, i: Dynamic? = NULL, j: Dynamic, value: Dynamic): Dynamic { x }
+copy <- function(x: Dynamic): Dynamic { x }
+alloc.col <- function(DT: Dynamic, n: Integer = 1024L, verbose: Logical = FALSE): Dynamic { DT }
+truelength <- function(x: Dynamic): Integer!na { 0L }
+address <- function(x: Dynamic): Character!na { "" }
+
+rbindlist <- function(l: Dynamic, use.names: Dynamic = "check", fill: Logical = FALSE, idcol: Dynamic? = NULL): DataFrame { data.frame() }
+melt <- function(data: Dynamic, id.vars: Dynamic? = NULL, measure.vars: Dynamic? = NULL, variable.name: Character = "variable", value.name: Character = "value", ...: Dynamic, na.rm: Logical = FALSE, variable.factor: Logical = TRUE, value.factor: Logical = FALSE, verbose: Logical = FALSE): DataFrame { data.frame() }
+dcast <- function(data: Dynamic, formula: Dynamic, fun.aggregate: Dynamic? = NULL, sep: Character = "_", ...: Dynamic, margins: Dynamic? = NULL, subset: Dynamic? = NULL, fill: Dynamic? = NULL, drop: Logical = TRUE, value.var: Character? = NULL, verbose: Logical = FALSE): DataFrame { data.frame() }
+merge <- function(x: Dynamic, y: Dynamic, by: Dynamic? = NULL, by.x: Dynamic? = NULL, by.y: Dynamic? = NULL, all: Logical = FALSE, all.x: Logical = all, all.y: Logical = all, sort: Logical = TRUE, suffixes: Character = ".x", no.dups: Logical = TRUE, allow.cartesian: Logical = FALSE, ...: Dynamic): DataFrame { data.frame() }
+CJ <- function(...: Dynamic, sorted: Logical = TRUE, unique: Logical = FALSE): DataFrame { data.frame() }
+SJ <- function(...: Dynamic): DataFrame { data.frame() }
+uniqueN <- function(x: Dynamic, by: Dynamic? = NULL, na.rm: Logical = FALSE): Integer!na { 0L }
+rowid <- function(...: Dynamic, prefix: Character? = NULL): Integer!na { 1L }
+rleid <- function(...: Dynamic, prefix: Character? = NULL): Integer!na { 1L }
+fifelse <- function(test: Logical, yes: Dynamic, no: Dynamic, na: Dynamic = NA): Dynamic { yes }
+fcase <- function(...: Dynamic, default: Dynamic? = NULL): Dynamic { NULL }
+fcoalesce <- function(...: Dynamic): Dynamic { NULL }
+between <- function(x: Dynamic, lower: Dynamic, upper: Dynamic, incbounds: Logical = TRUE, NAbounds: Logical = TRUE, check: Logical = FALSE): Logical { TRUE }
+inrange <- function(x: Dynamic, lower: Dynamic, upper: Dynamic, incbounds: Logical = TRUE): Logical { TRUE }
+like <- function(vector: Character, pattern: Character, ignore.case: Logical = FALSE, fixed: Logical = FALSE): Logical { TRUE }
+frank <- function(x: Dynamic, ...: Dynamic, na.last: Dynamic = TRUE, ties.method: Character = "average"): Numeric { 0.0 }
+frankv <- function(x: Dynamic, cols: Dynamic? = NULL, order: Integer = 1L, na.last: Dynamic = TRUE, ties.method: Character = "average"): Numeric { 0.0 }
+shift <- function(x: Dynamic, n: Integer = 1L, fill: Dynamic = NA, type: Character = "lag", give.names: Logical = FALSE): Dynamic { x }
+tstrsplit <- function(x: Character, split: Character = " ", fixed: Logical = FALSE, perl: Logical = FALSE, useBytes: Logical = FALSE, fill: Dynamic = NA, type.convert: Logical = FALSE, keep: Integer? = NULL, names: Dynamic = FALSE): Dynamic { NULL }
+frollmean <- function(x: Dynamic, n: Integer, fill: Dynamic = NA, algo: Character = "fast", align: Character = "right", na.rm: Logical = FALSE, hasNA: Logical = NA, adaptive: Logical = FALSE): Dynamic { x }
+frollsum <- function(x: Dynamic, n: Integer, fill: Dynamic = NA, algo: Character = "fast", align: Character = "right", na.rm: Logical = FALSE, hasNA: Logical = NA, adaptive: Logical = FALSE): Dynamic { x }
+frollapply <- function(x: Dynamic, n: Integer, FUN: Function, ...: Dynamic, fill: Dynamic = NA, align: Character = "right"): Dynamic { x }
+foverlaps <- function(x: Dynamic, y: Dynamic, by.x: Character? = NULL, by.y: Character? = NULL, maxgap: Integer = 0L, minoverlap: Integer = 1L, type: Character = "any", mult: Character = "all", nomatch: Dynamic = NA, which: Logical = FALSE, verbose: Logical = FALSE): Dynamic { x }
+first <- function(x: Dynamic, n: Integer = 1L, ...: Dynamic): Dynamic { x }
+last <- function(x: Dynamic, n: Integer = 1L, ...: Dynamic): Dynamic { x }
+
+.SD <: Dynamic <- NULL
+.N <: Integer!na <- 0L
+.I <: Integer!na <- 0L
+.GRP <: Integer!na <- 0L
+.BY <: Dynamic <- NULL
+.EACHI <: Dynamic <- NULL
+.NGRP <: Integer!na <- 0L

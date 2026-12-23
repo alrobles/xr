@@ -30,7 +30,7 @@ find crates -name '*.rs' ! -path 'crates/xr-syntax/vendor/*' -exec wc -l {} + \
 # 2. G-HYGIENE: Zero host paths & zero .pyc
 echo "[G-HYGIENE] Checking zero host paths and zero .pyc..."
 HOST_PATTERN='(/ho''me/[a-zA-Z0-9._-]+|/beeg''fs/|/mnt/len''ovo)'
-if grep -rnE --exclude="verify-v040-gates.sh" "$HOST_PATTERN" docs/ crates/ scripts/ .github/ 2>/dev/null; then
+if grep -rnE --exclude="verify-v040-gates.sh" "$HOST_PATTERN" docs/ crates/ scripts/ .github/ r-pkg/ stubs/ action.yml 2>/dev/null; then
   echo "FAIL: hardcoded host path found" >&2
   exit 1
 fi

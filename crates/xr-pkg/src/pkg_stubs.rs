@@ -13,6 +13,7 @@ use xr_hir::lower_program;
 use xr_syntax::{RParserOptions, parse};
 use xr_types::{PackageSeedEnv, XrType, check_program_with_package_env};
 
+use crate::library::{discover_library_exports, load_materialized_library_stubs};
 use crate::r_metadata::{DescriptionFile, NamespaceFile, resolve_r_source_files};
 
 const MAX_S2_TARBALL_BYTES: u64 = 64 * 1024 * 1024;
@@ -96,13 +97,20 @@ pub fn generate_package_d_xr_stub(pkg_dir: &Path) -> anyhow::Result<PackageStubR
         parsed_programs.push((rel, src, prog));
     }
 
+    let lib_dir = pkg_dir.join(".xr").join("library");
+    let extra_package_exports: Vec<(String, Vec<String>)> = discover_library_exports(&lib_dir)
+        .into_iter()
+        .map(|(k, v)| (k, v.into_iter().collect()))
+        .collect();
+    let extra_package_stubs = load_materialized_library_stubs(&lib_dir);
+
     let seed_p1 = PackageSeedEnv {
         aliases: Vec::new(),
         bindings: Vec::new(),
         imported_packages: imported_packages.clone(),
         imported_symbols: imported_symbols.clone(),
-        extra_package_exports: Vec::new(),
-        extra_package_stubs: Vec::new(),
+        extra_package_exports: extra_package_exports.clone(),
+        extra_package_stubs: extra_package_stubs.clone(),
     };
     let mut all_aliases: BTreeMap<String, XrType> = BTreeMap::new();
     let mut all_bindings: BTreeMap<String, XrType> = BTreeMap::new();
@@ -121,8 +129,8 @@ pub fn generate_package_d_xr_stub(pkg_dir: &Path) -> anyhow::Result<PackageStubR
         bindings: all_bindings.into_iter().collect(),
         imported_packages,
         imported_symbols,
-        extra_package_exports: Vec::new(),
-        extra_package_stubs: Vec::new(),
+        extra_package_exports,
+        extra_package_stubs,
     };
     let mut final_bindings: BTreeMap<String, XrType> = BTreeMap::new();
     for (rel, src, prog) in &parsed_programs {
@@ -243,7 +251,7 @@ fn render_stub_binding(sym: &str, ty: &XrType) -> String {
                     if p.is_dots || p.name == "..." {
                         "...: Dynamic".to_string()
                     } else {
-                        let tname = p.ty.display_name();
+                        let tname = p.ty.stub_type_syntax();
                         if p.has_default {
                             format!("{}: {} = {}", p.name, tname, literal_for_type(&p.ty))
                         } else {
@@ -253,26 +261,48 @@ fn render_stub_binding(sym: &str, ty: &XrType) -> String {
                 })
                 .collect::<Vec<_>>()
                 .join(", ");
-            let ret_s = sig.ret.display_name();
+            let ret_s = sig.ret.stub_type_syntax();
             let body_s = literal_for_type(&sig.ret);
             format!("{sym} <- function({params_s}): {ret_s} {{ {body_s} }}")
         }
         XrType::Dynamic => format!("{sym} <: Dynamic <- NULL"),
         other => format!(
             "{sym} <: {} <- {}",
-            other.display_name(),
+            other.stub_type_syntax(),
             literal_for_type(other)
         ),
     }
 }
 
-fn literal_for_type(ty: &XrType) -> &'static str {
+fn literal_for_type(ty: &XrType) -> String {
     match ty {
-        XrType::Numeric(_) => "0.0",
-        XrType::Integer(_) => "0L",
-        XrType::Logical(_) => "FALSE",
-        XrType::Character(_) => "\"\"",
-        XrType::Null | XrType::Nullable(_) | XrType::Dynamic => "NULL",
-        _ => "NULL",
+        XrType::Numeric(_) => "0.0".to_string(),
+        XrType::Integer(_) => "0L".to_string(),
+        XrType::Logical(_) => "FALSE".to_string(),
+        XrType::Character(_) => "\"\"".to_string(),
+        XrType::Matrix(inner) => format!("matrix({})", literal_for_type(inner)),
+        XrType::DataFrame(row) => {
+            let cols: Vec<String> = row
+                .fields
+                .iter()
+                .map(|(n, t)| format!("{n} = {}", literal_for_type(t)))
+                .collect();
+            format!("data.frame({})", cols.join(", "))
+        }
+        XrType::Record { s3_class, schema } => {
+            let fields: Vec<String> = schema
+                .fields
+                .iter()
+                .map(|(n, t)| format!("{n} = {}", literal_for_type(t)))
+                .collect();
+            let list_expr = format!("list({})", fields.join(", "));
+            if let Some(cls) = s3_class {
+                format!("structure({list_expr}, class = \"{cls}\")")
+            } else {
+                list_expr
+            }
+        }
+        XrType::Null | XrType::Nullable(_) | XrType::Dynamic => "NULL".to_string(),
+        _ => "NULL".to_string(),
     }
 }

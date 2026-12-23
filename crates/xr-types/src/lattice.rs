@@ -81,6 +81,7 @@ pub const KNOWN_BUILTIN_TYPES: &[&str] = &[
     "Vector",
     "Formula",
     "Scoped",
+    "S3",
     "Dynamic",
     "Any",
     "List",
@@ -148,6 +149,44 @@ pub fn lub(a: &XrType, b: &XrType) -> XrType {
                 fields,
                 open_row_var,
             })
+        }
+        (
+            XrType::Record {
+                s3_class: c1,
+                schema: r1,
+            },
+            XrType::Record {
+                s3_class: c2,
+                schema: r2,
+            },
+        ) => {
+            let s3_class = if c1 == c2 { c1.clone() } else { None };
+            let mut fields = Vec::new();
+            for (col, t1) in &r1.fields {
+                if let RowPresence::Present(t2) = r2.lookup(col) {
+                    fields.push((col.clone(), lub(t1, t2)));
+                }
+            }
+            let open_row_var = if r1.open_row_var.is_some()
+                || r2.open_row_var.is_some()
+                || r1.fields.len() != fields.len()
+                || r2.fields.len() != fields.len()
+            {
+                Some(None)
+            } else {
+                None
+            };
+            if s3_class.is_none() && fields.is_empty() {
+                XrType::Dynamic
+            } else {
+                XrType::Record {
+                    s3_class,
+                    schema: RowSchema {
+                        fields,
+                        open_row_var,
+                    },
+                }
+            }
         }
         (XrType::Formula, XrType::TypedFormula { .. })
         | (XrType::TypedFormula { .. }, XrType::Formula)

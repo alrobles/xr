@@ -26,6 +26,7 @@
 - [Release v0.4.1: Dossiê e Verificação](docs/benchmarks/RELEASE_DOSSIER_V0_4_1.md)
 - [Release v0.5.0: Dossiê e Verificação](docs/benchmarks/RELEASE_DOSSIER_V0_5_0.md)
 - [Release v0.6.0: Dossiê e Verificação](docs/benchmarks/RELEASE_DOSSIER_V0_6_0.md)
+- [Release v0.7.0: Dossiê e Verificação](docs/benchmarks/RELEASE_DOSSIER_V0_7_0.md)
 - [XR-AgentBench Fase 2: Skill, MCP e Avaliação Multi-Tier](docs/benchmarks/AGENT_AB_PHASE2_SKILL_MCP.md)
 - [XR-AgentBench Estudo de Caso (T09): Nelder-Mead e MLE de Nicho](docs/benchmarks/AGENT_AB_CASE_STUDY_NELDER_MEAD.md)
 - [XR-AgentBench v0.5.0: Ergonomia Científica (`T01`–`T10`)](docs/benchmarks/AGENT_AB_V0_5_0_SCIENTIFIC_ERGONOMICS.md)
@@ -33,9 +34,33 @@
 - [ADR-006: Ergonomia Científica v0.5.0](docs/ADR-006-scientific-ergonomics-v050.md)
 - [ADR-007: `xr-doc` — Pilha de Documentação de 4 Camadas, `.xrmd` e Site `pkgdown`](docs/ADR-007-xr-doc-literate-and-site-stack.md)
 
-## Instalação (Unix e PowerShell do Windows)
+## Instalação (60 Segundos, Pacote R, GitHub Action ou Código-Fonte)
 
-Baixe binários pré-compilados (`Linux`, `macOS`, `Windows`) em [GitHub Releases](https://github.com/alrobles/xr/releases/latest), ou instale Rust (`cargo >= 1.89`) e compile do código-fonte:
+```bash
+# Unix (Linux x86_64 / macOS arm64) — instalador verificado por SHA-256
+curl -fsSL https://alrobles.github.io/xr/install.sh | sh
+```
+
+```powershell
+# Windows (PowerShell, sem administrador) — instalador verificado por SHA-256
+irm https://alrobles.github.io/xr/install.ps1 | iex
+```
+
+```r
+# Wrapper puro em R (0% libR FFI, compatível com r-universe / CRAN)
+install.packages("xr", repos = "https://alrobles.r-universe.dev")
+xr::install_xr()
+xr::xr_check("caminho/do/pacote")
+```
+
+```yaml
+# GitHub Actions CI para qualquer pacote R / CRAN (< 5 s)
+- uses: alrobles/xr@v0.7.0
+  with:
+    path: "."
+```
+
+Ou instale Rust (`cargo >= 1.89`) e compile do código-fonte:
 
 ```bash
 # Unix (Linux / macOS bash ou zsh)
@@ -50,7 +75,7 @@ $env:PATH = "$env:USERPROFILE\.cargo\bin;$env:PATH"
 cargo build --release --locked -p xr-cli -p xr-worker
 ```
 
-## Início Rápido (`v0.6.1`)
+## Início Rápido (`v0.7.0`)
 
 ```bash
 xr check --fix --explain --test-contracts --deny-warnings path/to/file.xr

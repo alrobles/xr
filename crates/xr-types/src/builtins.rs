@@ -139,10 +139,13 @@ pub(crate) fn infer_builtin_call(
     arg_types: &[(Option<String>, XrType, TextRange)],
     raw_args: &[HirCallArg],
     prog: &HirProgram,
+    source: &str,
     pipe_lhs: Option<&XrType>,
 ) -> Option<XrType> {
     match name {
         "data.frame" => infer_data_frame(arg_types, raw_args, prog),
+        "list" => infer_list(arg_types, raw_args, prog),
+        "structure" => infer_structure(arg_types, raw_args, prog, source),
         "c" => Some(infer_c_vector(arg_types)),
         "numeric" | "double" => Some(XrType::Numeric(NaRefinement::Finite)),
         "integer" | "length" | "seq_along" | "seq_len" => Some(XrType::Integer(NaRefinement::NoNa)),
@@ -162,6 +165,104 @@ pub(crate) fn infer_builtin_call(
         "cbind" => infer_cbind(arg_types, raw_args, prog),
         _ => None,
     }
+}
+
+fn infer_list(
+    arg_types: &[(Option<String>, XrType, TextRange)],
+    raw_args: &[HirCallArg],
+    prog: &HirProgram,
+) -> Option<XrType> {
+    let has_named = arg_types.iter().any(|(n, _, _)| n.is_some());
+    if !has_named {
+        return Some(XrType::Dynamic);
+    }
+    let mut fields = Vec::new();
+    let mut open = false;
+    for (idx, (arg_name, arg_ty, _)) in arg_types.iter().enumerate() {
+        if let Some(n) = arg_name {
+            fields.push((n.clone(), arg_ty.clone()));
+        } else {
+            open = true;
+            if let Some(raw) = raw_args.get(idx)
+                && let Some(val_id) = raw.value
+                && matches!(prog.expr(val_id).kind, HirExprKind::Ident(ref s) if s == "...")
+            {
+                open = true;
+            }
+        }
+    }
+    Some(XrType::Record {
+        s3_class: None,
+        schema: RowSchema {
+            fields,
+            open_row_var: open.then_some(None),
+        },
+    })
+}
+
+fn infer_structure(
+    arg_types: &[(Option<String>, XrType, TextRange)],
+    raw_args: &[HirCallArg],
+    prog: &HirProgram,
+    source: &str,
+) -> Option<XrType> {
+    let base_ty = arg_types
+        .iter()
+        .find(|(n, _, _)| n.as_deref() == Some(".Data") || n.is_none())
+        .map(|(_, ty, _)| ty.clone())
+        .unwrap_or(XrType::Dynamic);
+    let class_idx = raw_args
+        .iter()
+        .position(|a| a.name.as_deref() == Some("class"));
+    let s3_class = class_idx
+        .and_then(|idx| raw_args.get(idx)?.value)
+        .and_then(|eid| extract_first_string_lit(prog, source, eid));
+
+    if let Some(cls) = s3_class {
+        let schema = match base_ty {
+            XrType::Record { schema, .. } => schema,
+            XrType::DataFrame(schema) => schema,
+            _ => RowSchema {
+                fields: Vec::new(),
+                open_row_var: Some(None),
+            },
+        };
+        return Some(XrType::Record {
+            s3_class: Some(cls),
+            schema,
+        });
+    }
+    Some(base_ty)
+}
+
+fn extract_first_string_lit(
+    prog: &HirProgram,
+    source: &str,
+    eid: xr_hir::ExprId,
+) -> Option<String> {
+    let expr = prog.expr(eid);
+    match &expr.kind {
+        HirExprKind::Literal(xr_hir::HirLitKind::Str { is_na: false }) => {
+            unquote_literal(source, expr.range)
+        }
+        HirExprKind::Call { callee, args, .. } if matches!(&prog.expr(*callee).kind, HirExprKind::Ident(n) if n == "c") => {
+            args.first()
+                .and_then(|a| a.value)
+                .and_then(|v| extract_first_string_lit(prog, source, v))
+        }
+        _ => None,
+    }
+}
+
+fn unquote_literal(source: &str, range: TextRange) -> Option<String> {
+    let raw = source
+        .get(usize::from(range.start())..usize::from(range.end()))?
+        .trim();
+    let inner = raw
+        .strip_prefix('"')
+        .and_then(|s| s.strip_suffix('"'))
+        .or_else(|| raw.strip_prefix('\'').and_then(|s| s.strip_suffix('\'')))?;
+    (!inner.is_empty()).then(|| inner.to_string())
 }
 
 fn infer_data_frame(

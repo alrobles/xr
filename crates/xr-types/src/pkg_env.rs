@@ -241,7 +241,7 @@ pub fn infer_subset_result(
         return base_ty.strip_na_refinement();
     }
     match base_ty {
-        XrType::DataFrame(schema) => {
+        XrType::DataFrame(schema) | XrType::Record { schema, .. } => {
             if args.len() == 1 {
                 let expr = prog.expr(args[0]);
                 if matches!(expr.kind, HirExprKind::Literal(HirLitKind::Str { .. }))
