@@ -1,26 +1,26 @@
 # Tier-1 curated scientific type stubs for `Matrix` (`xr v0.7.0`)
 
 Matrix <- function(data: Dynamic = NA, nrow: Numeric? = NULL, ncol: Numeric? = NULL, byrow: Logical = FALSE, dimnames: Dynamic? = NULL, sparse: Logical? = NULL, doDiag: Logical = TRUE, forceCheck: Logical = FALSE): S3<"Matrix"> { structure(list(), class = "Matrix") }
-sparseMatrix <- function(i: Integer? = NULL, j: Integer? = NULL, p: Integer? = NULL, x: Dynamic? = NULL, dims: Integer? = NULL, dimnames: Dynamic? = NULL, symmetric: Logical = FALSE, triangular: Logical = FALSE, index1: Logical = TRUE, repr: Character = "C", giveCsparse: Logical = TRUE, check: Logical = TRUE, use.last.ij: Logical = FALSE): S3<"sparseMatrix"> { structure(list(), class = "sparseMatrix") }
-Diagonal <- function(n: Integer? = NULL, x: Dynamic? = NULL, names: Logical = FALSE): S3<"diagonalMatrix"> { structure(list(), class = "diagonalMatrix") }
+sparseMatrix <- function(i: Numeric? = NULL, j: Numeric? = NULL, p: Numeric? = NULL, x: Dynamic? = NULL, dims: Numeric? = NULL, dimnames: Dynamic? = NULL, symmetric: Logical = FALSE, triangular: Logical = FALSE, index1: Logical = TRUE, repr: Character = "C", giveCsparse: Logical = TRUE, check: Logical = TRUE, use.last.ij: Logical = FALSE): S3<"sparseMatrix"> { structure(list(), class = "sparseMatrix") }
+Diagonal <- function(n: Numeric? = NULL, x: Dynamic? = NULL, names: Logical = FALSE): S3<"diagonalMatrix"> { structure(list(), class = "diagonalMatrix") }
 bdiag <- function(...: Dynamic): S3<"sparseMatrix"> { structure(list(), class = "sparseMatrix") }
-bandSparse <- function(n: Integer, m: Integer = 1L, k: Integer, diagonals: Dynamic, symmetric: Logical = FALSE, repr: Character = "C", giveCsparse: Logical = TRUE): S3<"sparseMatrix"> { structure(list(), class = "sparseMatrix") }
+bandSparse <- function(n: Numeric, m: Numeric = 1L, k: Numeric, diagonals: Dynamic, symmetric: Logical = FALSE, repr: Character = "C", giveCsparse: Logical = TRUE): S3<"sparseMatrix"> { structure(list(), class = "sparseMatrix") }
 symmpart <- function(x: Dynamic): Dynamic { x }
 skewpart <- function(x: Dynamic): Dynamic { x }
 Cholesky <- function(A: Dynamic, perm: Logical = TRUE, LDL: Logical = TRUE, super: Logical? = NULL, Imult: Numeric = 0, ...: Dynamic): S3<"CHMfactor"> { structure(list(), class = "CHMfactor") }
 lu <- function(x: Dynamic, ...: Dynamic): Dynamic { NULL }
 qr <- function(x: Dynamic, ...: Dynamic): Dynamic { NULL }
 schur <- function(x: Dynamic, vectors: Logical = TRUE, ...: Dynamic): List<{ Q: Dynamic, T: Dynamic, EValues: Dynamic, ..R }> { list(Q = NULL, T = NULL, EValues = NULL) }
-nearPD <- function(x: Dynamic, corr: Logical = FALSE, keepDiag: Logical = FALSE, do2eigen: Logical = TRUE, doSym: Logical = FALSE, doDykstra: Logical = TRUE, only.values: Logical = FALSE, ensureSymmetry: Logical = FALSE, eig.tol: Numeric = 1e-6, conv.tol: Numeric = 1e-7, posd.tol: Numeric = 1e-8, maxit: Integer = 100L, conv.norm.type: Character = "I", trace: Logical = FALSE): List<{ mat: Dynamic, eigenvalues: Numeric, corr: Logical!na, normF: Numeric!na, iterations: Integer!na, rel.tol: Numeric!na, converged: Logical!na, ..R }> { list(mat = NULL, eigenvalues = 0.0, corr = FALSE, normF = 0.0, iterations = 0L, rel.tol = 0.0, converged = TRUE) }
-nnzero <- function(x: Dynamic, na.counted: Logical? = NA): Integer!na { 0L }
-drop0 <- function(x: Dynamic, tol: Numeric = 0, is.Csparse: Logical = NA): Dynamic { x }
+nearPD <- function(x: Dynamic, corr: Logical = FALSE, keepDiag: Logical = FALSE, do2eigen: Logical = TRUE, doSym: Logical = FALSE, doDykstra: Logical = TRUE, only.values: Logical = FALSE, ensureSymmetry: Logical = FALSE, eig.tol: Numeric = 1e-6, conv.tol: Numeric = 1e-7, posd.tol: Numeric = 1e-8, maxit: Numeric = 100L, conv.norm.type: Character = "I", trace: Logical = FALSE): List<{ mat: Dynamic, eigenvalues: Numeric, corr: Logical!na, normF: Numeric!na, iterations: Integer!na, rel.tol: Numeric!na, converged: Logical!na, ..R }> { list(mat = NULL, eigenvalues = 0.0, corr = FALSE, normF = 0.0, iterations = 0L, rel.tol = 0.0, converged = TRUE) }
+nnzero <- function(x: Dynamic, na.counted: Dynamic = NA): Integer!na { 0L }
+drop0 <- function(x: Dynamic, tol: Numeric = 0, is.Csparse: Dynamic = NA): Dynamic { x }
 forceSymmetric <- function(x: Dynamic, uplo: Character? = NULL): Dynamic { x }
-rowSums <- function(x: Dynamic, na.rm: Logical = FALSE, dims: Integer = 1L, ...: Dynamic): Numeric { 0.0 }
-colSums <- function(x: Dynamic, na.rm: Logical = FALSE, dims: Integer = 1L, ...: Dynamic): Numeric { 0.0 }
-rowMeans <- function(x: Dynamic, na.rm: Logical = FALSE, dims: Integer = 1L, ...: Dynamic): Numeric { 0.0 }
-colMeans <- function(x: Dynamic, na.rm: Logical = FALSE, dims: Integer = 1L, ...: Dynamic): Numeric { 0.0 }
-crossprod <- function(x: Dynamic, y: Dynamic? = NULL, boolArith: Logical? = NA, ...: Dynamic): Dynamic { x }
-tcrossprod <- function(x: Dynamic, y: Dynamic? = NULL, boolArith: Logical? = NA, ...: Dynamic): Dynamic { x }
+rowSums <- function(x: Dynamic, na.rm: Logical = FALSE, dims: Numeric = 1L, ...: Dynamic): Numeric { 0.0 }
+colSums <- function(x: Dynamic, na.rm: Logical = FALSE, dims: Numeric = 1L, ...: Dynamic): Numeric { 0.0 }
+rowMeans <- function(x: Dynamic, na.rm: Logical = FALSE, dims: Numeric = 1L, ...: Dynamic): Numeric { 0.0 }
+colMeans <- function(x: Dynamic, na.rm: Logical = FALSE, dims: Numeric = 1L, ...: Dynamic): Numeric { 0.0 }
+crossprod <- function(x: Dynamic, y: Dynamic? = NULL, boolArith: Dynamic = NA, ...: Dynamic): Dynamic { x }
+tcrossprod <- function(x: Dynamic, y: Dynamic? = NULL, boolArith: Dynamic = NA, ...: Dynamic): Dynamic { x }
 solve <- function(a: Dynamic, b: Dynamic? = NULL, ...: Dynamic): Dynamic { a }
 determinant <- function(x: Dynamic, logarithm: Logical = TRUE, ...: Dynamic): List<{ modulus: Numeric, sign: Integer!na, ..R }> { list(modulus = 0.0, sign = 1L) }
 norm <- function(x: Dynamic, type: Character = "O", ...: Dynamic): Numeric!na { 0.0 }

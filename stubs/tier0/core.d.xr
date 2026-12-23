@@ -41,7 +41,7 @@ rexp <- function(n: Numeric?, rate: Numeric = 1): Numeric!na { rate }
 sample <- function(x: Dynamic, size: Numeric? = NULL, replace: Logical!na = FALSE): Dynamic { x }
 cov <- function(x: Dynamic, y: Dynamic? = NULL): Dynamic { x }
 cor <- function(x: Dynamic, y: Dynamic? = NULL): Dynamic { x }
-quantile <- function(x: Numeric, na.rm: Logical = FALSE): Numeric { x }
+quantile <- function(x: Numeric, probs: Numeric = 0.0, na.rm: Logical = FALSE, names: Logical = TRUE, type: Numeric = 7, ...: Dynamic): Numeric { x }
 summary <- function(object: Dynamic): Dynamic { object }
 matrix <- function(data: Dynamic = NA, nrow: Numeric? = 1, ncol: Numeric? = 1, byrow: Logical = FALSE, ...: Dynamic): Dynamic { data }
 diag <- function(x: Dynamic = 1, nrow: Numeric? = NULL, ncol: Numeric? = NULL): Dynamic { x }

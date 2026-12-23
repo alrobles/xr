@@ -18,10 +18,10 @@ indices <- function(x: Dynamic, vectors: Logical = FALSE): Character? { NULL }
 setnames <- function(x: Dynamic, old: Dynamic, new: Character? = NULL, skip_absent: Logical = FALSE): Dynamic { x }
 setcolorder <- function(x: Dynamic, neworder: Dynamic = character()): Dynamic { x }
 setorder <- function(x: Dynamic, ...: Dynamic, na.last: Logical = FALSE): Dynamic { x }
-setorderv <- function(x: Dynamic, cols: Character, order: Integer = 1L, na.last: Logical = FALSE): Dynamic { x }
+setorderv <- function(x: Dynamic, cols: Character, order: Numeric = 1L, na.last: Logical = FALSE): Dynamic { x }
 set <- function(x: Dynamic, i: Dynamic? = NULL, j: Dynamic, value: Dynamic): Dynamic { x }
 copy <- function(x: Dynamic): Dynamic { x }
-alloc.col <- function(DT: Dynamic, n: Integer = 1024L, verbose: Logical = FALSE): Dynamic { DT }
+alloc.col <- function(DT: Dynamic, n: Numeric = 1024L, verbose: Logical = FALSE): Dynamic { DT }
 truelength <- function(x: Dynamic): Integer!na { 0L }
 address <- function(x: Dynamic): Character!na { "" }
 
@@ -41,15 +41,15 @@ between <- function(x: Dynamic, lower: Dynamic, upper: Dynamic, incbounds: Logic
 inrange <- function(x: Dynamic, lower: Dynamic, upper: Dynamic, incbounds: Logical = TRUE): Logical { TRUE }
 like <- function(vector: Character, pattern: Character, ignore.case: Logical = FALSE, fixed: Logical = FALSE): Logical { TRUE }
 frank <- function(x: Dynamic, ...: Dynamic, na.last: Dynamic = TRUE, ties.method: Character = "average"): Numeric { 0.0 }
-frankv <- function(x: Dynamic, cols: Dynamic? = NULL, order: Integer = 1L, na.last: Dynamic = TRUE, ties.method: Character = "average"): Numeric { 0.0 }
-shift <- function(x: Dynamic, n: Integer = 1L, fill: Dynamic = NA, type: Character = "lag", give.names: Logical = FALSE): Dynamic { x }
-tstrsplit <- function(x: Character, split: Character = " ", fixed: Logical = FALSE, perl: Logical = FALSE, useBytes: Logical = FALSE, fill: Dynamic = NA, type.convert: Logical = FALSE, keep: Integer? = NULL, names: Dynamic = FALSE): Dynamic { NULL }
-frollmean <- function(x: Dynamic, n: Integer, fill: Dynamic = NA, algo: Character = "fast", align: Character = "right", na.rm: Logical = FALSE, hasNA: Logical = NA, adaptive: Logical = FALSE): Dynamic { x }
-frollsum <- function(x: Dynamic, n: Integer, fill: Dynamic = NA, algo: Character = "fast", align: Character = "right", na.rm: Logical = FALSE, hasNA: Logical = NA, adaptive: Logical = FALSE): Dynamic { x }
-frollapply <- function(x: Dynamic, n: Integer, FUN: Function, ...: Dynamic, fill: Dynamic = NA, align: Character = "right"): Dynamic { x }
-foverlaps <- function(x: Dynamic, y: Dynamic, by.x: Character? = NULL, by.y: Character? = NULL, maxgap: Integer = 0L, minoverlap: Integer = 1L, type: Character = "any", mult: Character = "all", nomatch: Dynamic = NA, which: Logical = FALSE, verbose: Logical = FALSE): Dynamic { x }
-first <- function(x: Dynamic, n: Integer = 1L, ...: Dynamic): Dynamic { x }
-last <- function(x: Dynamic, n: Integer = 1L, ...: Dynamic): Dynamic { x }
+frankv <- function(x: Dynamic, cols: Dynamic? = NULL, order: Numeric = 1L, na.last: Dynamic = TRUE, ties.method: Character = "average"): Numeric { 0.0 }
+shift <- function(x: Dynamic, n: Numeric = 1L, fill: Dynamic = NA, type: Character = "lag", give.names: Logical = FALSE): Dynamic { x }
+tstrsplit <- function(x: Character, split: Character = " ", fixed: Logical = FALSE, perl: Logical = FALSE, useBytes: Logical = FALSE, fill: Dynamic = NA, type.convert: Logical = FALSE, keep: Numeric? = NULL, names: Dynamic = FALSE): Dynamic { NULL }
+frollmean <- function(x: Dynamic, n: Numeric, fill: Dynamic = NA, algo: Character = "fast", align: Character = "right", na.rm: Logical = FALSE, hasNA: Logical = NA, adaptive: Logical = FALSE): Dynamic { x }
+frollsum <- function(x: Dynamic, n: Numeric, fill: Dynamic = NA, algo: Character = "fast", align: Character = "right", na.rm: Logical = FALSE, hasNA: Logical = NA, adaptive: Logical = FALSE): Dynamic { x }
+frollapply <- function(x: Dynamic, n: Numeric, FUN: Function, ...: Dynamic, fill: Dynamic = NA, align: Character = "right"): Dynamic { x }
+foverlaps <- function(x: Dynamic, y: Dynamic, by.x: Character? = NULL, by.y: Character? = NULL, maxgap: Numeric = 0L, minoverlap: Numeric = 1L, type: Character = "any", mult: Character = "all", nomatch: Dynamic = NA, which: Logical = FALSE, verbose: Logical = FALSE): Dynamic { x }
+first <- function(x: Dynamic, n: Numeric = 1L, ...: Dynamic): Dynamic { x }
+last <- function(x: Dynamic, n: Numeric = 1L, ...: Dynamic): Dynamic { x }
 
 .SD <: Dynamic <- NULL
 .N <: Integer!na <- 0L

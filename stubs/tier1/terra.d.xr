@@ -7,13 +7,13 @@ crs <- function(x: Dynamic, proj: Logical = FALSE, describe: Logical = FALSE, pa
 project <- function(x: S3<"SpatRaster">, y: Dynamic, method: Character = "bilinear", ...: Dynamic): S3<"SpatRaster"> { x }
 crop <- function(x: S3<"SpatRaster">, y: Dynamic, snap: Character = "near", mask: Logical = FALSE, touches: Logical = FALSE, extend: Logical = FALSE, filename: Character = "", ...: Dynamic): S3<"SpatRaster"> { x }
 mask <- function(x: S3<"SpatRaster">, mask: Dynamic, inverse: Logical = FALSE, updatevalue: Numeric = NA, touches: Logical = FALSE, filename: Character = "", ...: Dynamic): S3<"SpatRaster"> { x }
-trim <- function(x: S3<"SpatRaster">, padding: Integer = 0L, value: Numeric = NA, filename: Character = "", ...: Dynamic): S3<"SpatRaster"> { x }
+trim <- function(x: S3<"SpatRaster">, padding: Numeric = 0L, value: Numeric = NA, filename: Character = "", ...: Dynamic): S3<"SpatRaster"> { x }
 extend <- function(x: S3<"SpatRaster">, y: Dynamic, snap: Character = "near", fill: Numeric = NA, filename: Character = "", ...: Dynamic): S3<"SpatRaster"> { x }
-aggregate <- function(x: S3<"SpatRaster">, fact: Integer = 2L, fun: Dynamic = "mean", ...: Dynamic): S3<"SpatRaster"> { x }
-disaggregate <- function(x: S3<"SpatRaster">, fact: Integer, method: Character = "near", filename: Character = "", ...: Dynamic): S3<"SpatRaster"> { x }
+aggregate <- function(x: S3<"SpatRaster">, fact: Numeric = 2L, fun: Dynamic = "mean", ...: Dynamic): S3<"SpatRaster"> { x }
+disaggregate <- function(x: S3<"SpatRaster">, fact: Numeric, method: Character = "near", filename: Character = "", ...: Dynamic): S3<"SpatRaster"> { x }
 resample <- function(x: S3<"SpatRaster">, y: S3<"SpatRaster">, method: Character = "bilinear", threads: Logical = FALSE, filename: Character = "", ...: Dynamic): S3<"SpatRaster"> { x }
-app <- function(x: S3<"SpatRaster">, fun: Function, ...: Dynamic, cores: Integer = 1L, filename: Character = ""): S3<"SpatRaster"> { x }
-lapp <- function(x: Dynamic, fun: Function, ...: Dynamic, usenames: Logical = FALSE, cores: Integer = 1L, filename: Character = ""): S3<"SpatRaster"> { structure(list(), class = "SpatRaster") }
+app <- function(x: S3<"SpatRaster">, fun: Function, ...: Dynamic, cores: Numeric = 1L, filename: Character = ""): S3<"SpatRaster"> { x }
+lapp <- function(x: Dynamic, fun: Function, ...: Dynamic, usenames: Logical = FALSE, cores: Numeric = 1L, filename: Character = ""): S3<"SpatRaster"> { structure(list(), class = "SpatRaster") }
 tapp <- function(x: S3<"SpatRaster">, index: Dynamic, fun: Dynamic, ...: Dynamic, filename: Character = ""): S3<"SpatRaster"> { x }
 sapp <- function(x: S3<"SpatRaster">, fun: Function, ...: Dynamic, filename: Character = ""): S3<"SpatRaster"> { x }
 focal <- function(x: S3<"SpatRaster">, w: Dynamic = 3L, fun: Dynamic = "sum", ...: Dynamic, filename: Character = ""): S3<"SpatRaster"> { x }
@@ -41,8 +41,8 @@ subst <- function(x: S3<"SpatRaster">, from: Dynamic, to: Dynamic, others: Numer
 ifel <- function(test: S3<"SpatRaster">, yes: Dynamic, no: Dynamic, filename: Character = "", ...: Dynamic): S3<"SpatRaster"> { test }
 distance <- function(x: Dynamic, y: Dynamic? = NULL, ...: Dynamic): Dynamic { NULL }
 buffer <- function(x: Dynamic, width: Numeric, ...: Dynamic): Dynamic { NULL }
-terrain <- function(x: S3<"SpatRaster">, v: Character = "slope", neighbors: Integer = 8L, unit: Character = "degrees", filename: Character = "", ...: Dynamic): S3<"SpatRaster"> { x }
-patches <- function(x: S3<"SpatRaster">, directions: Integer = 4L, zeroAsNA: Logical = FALSE, allowGaps: Logical = TRUE, filename: Character = "", ...: Dynamic): S3<"SpatRaster"> { x }
+terrain <- function(x: S3<"SpatRaster">, v: Character = "slope", neighbors: Numeric = 8L, unit: Character = "degrees", filename: Character = "", ...: Dynamic): S3<"SpatRaster"> { x }
+patches <- function(x: S3<"SpatRaster">, directions: Numeric = 4L, zeroAsNA: Logical = FALSE, allowGaps: Logical = TRUE, filename: Character = "", ...: Dynamic): S3<"SpatRaster"> { x }
 rasterize <- function(x: S3<"SpatVector">, y: S3<"SpatRaster">, field: Dynamic = "", ...: Dynamic): S3<"SpatRaster"> { y }
 as.data.frame <- function(x: Dynamic, xy: Logical = FALSE, cells: Logical = FALSE, na.rm: Logical? = NA, ...: Dynamic): DataFrame { data.frame() }
 as.matrix <- function(x: Dynamic, wide: Logical = FALSE, ...: Dynamic): Matrix<Numeric> { matrix(0.0) }

@@ -78,3 +78,59 @@ fn cran50_corpus_has_under_two_percent_false_positive_errors() {
         fp_rate * 100.0
     );
 }
+
+#[test]
+fn recommended13_ci_subset_has_under_two_percent_false_positive_errors() {
+    let rscript = find_system_rscript().expect("Rscript must be on PATH");
+    let recommended13 = [
+        "Matrix",
+        "MASS",
+        "survival",
+        "nlme",
+        "mgcv",
+        "lattice",
+        "boot",
+        "cluster",
+        "rpart",
+        "nnet",
+        "foreign",
+        "KernSmooth",
+        "spatial",
+    ];
+    let meta = extract_cran_package_examples_with_meta(&rscript, &recommended13, 4, true)
+        .expect("extract recommended13 Rd examples");
+    let mut fp_count = 0usize;
+    let mut sample_errors = Vec::new();
+    for (label, code) in &meta.examples {
+        let pkg = label.split('/').next().unwrap_or("");
+        let wrapped = format!("library({pkg})\n{code}");
+        let parsed = parse(&wrapped, RParserOptions::default());
+        if parsed.has_errors() {
+            fp_count += 1;
+            continue;
+        }
+        let prog = lower_program(&parsed.syntax());
+        let diags = check_program(label, &wrapped, 1, &prog);
+        let errs: Vec<_> = diags
+            .iter()
+            .filter(|d| d.severity == Severity::Error)
+            .collect();
+        if !errs.is_empty() {
+            fp_count += 1;
+            if sample_errors.len() < 5 {
+                sample_errors.push(format!("{label}: {}: {}", errs[0].code, errs[0].message));
+            }
+        }
+    }
+    let fp_rate = fp_count as f64 / meta.examples.len() as f64;
+    eprintln!(
+        "Recommended-13 CI subset: total={}, fp_count={fp_count}, fp_rate={:.2}%",
+        meta.examples.len(),
+        fp_rate * 100.0
+    );
+    assert!(
+        fp_rate < 0.02,
+        "Recommended-13 CI subset FP rate {:.2}% exceeded 2.0%: {sample_errors:#?}",
+        fp_rate * 100.0
+    );
+}

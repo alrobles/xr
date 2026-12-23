@@ -11,7 +11,7 @@ st_multipolygon <- function(x: Dynamic = list(), dim: Character = "XYZ"): S3<"sf
 
 st_read <- function(dsn: Character, layer: Character? = NULL, ...: Dynamic, query: Character? = NULL, quiet: Logical = FALSE): S3<"sf"> { structure(list(), class = "sf") }
 read_sf <- function(..., quiet: Logical = TRUE, stringsAsFactors: Logical = FALSE, as_tibble: Logical = TRUE): S3<"sf"> { structure(list(), class = "sf") }
-st_write <- function(obj: Dynamic, dsn: Character, layer: Character? = NULL, ...: Dynamic, append: Logical = NA, delete_dsn: Logical = FALSE, delete_layer: Logical = FALSE, quiet: Logical = FALSE): Dynamic { obj }
+st_write <- function(obj: Dynamic, dsn: Character, layer: Character? = NULL, ...: Dynamic, append: Dynamic = NA, delete_dsn: Logical = FALSE, delete_layer: Logical = FALSE, quiet: Logical = FALSE): Dynamic { obj }
 write_sf <- function(obj: Dynamic, dsn: Character, layer: Character? = NULL, ...: Dynamic, quiet: Logical = TRUE): Dynamic { obj }
 
 st_as_sf <- function(x: Dynamic, ...: Dynamic): S3<"sf"> { structure(list(), class = "sf") }
@@ -59,6 +59,6 @@ st_covered_by <- function(x: Dynamic, y: Dynamic? = NULL, sparse: Logical = TRUE
 st_join <- function(x: S3<"sf">, y: S3<"sf">, join: Function? = NULL, ...: Dynamic, left: Logical = TRUE, largest: Logical = FALSE): S3<"sf"> { x }
 st_filter <- function(x: S3<"sf">, y: Dynamic, ...: Dynamic, .predicate: Function? = NULL): S3<"sf"> { x }
 st_sample <- function(x: Dynamic, size: Numeric, type: Character = "random", exact: Logical = TRUE, ...: Dynamic): S3<"sfc"> { structure(list(), class = "sfc") }
-st_make_grid <- function(x: Dynamic, cellsize: Numeric? = NULL, offset: Numeric? = NULL, n: Integer = 10L, crs: Dynamic? = NULL, what: Character = "polygons", square: Logical = TRUE, flat_topped: Logical = FALSE): S3<"sfc"> { structure(list(), class = "sfc") }
+st_make_grid <- function(x: Dynamic, cellsize: Numeric? = NULL, offset: Numeric? = NULL, n: Numeric = 10L, crs: Dynamic? = NULL, what: Character = "polygons", square: Logical = TRUE, flat_topped: Logical = FALSE): S3<"sfc"> { structure(list(), class = "sfc") }
 st_cast <- function(x: Dynamic, to: Character, ...: Dynamic): Dynamic { x }
 st_zm <- function(x: Dynamic, drop: Logical = TRUE, what: Character = "ZM"): Dynamic { x }
