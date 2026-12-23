@@ -56,6 +56,12 @@ enum Commands {
         /// Write `.xr-provenance.json` manifest (including `fp_mode` & `guard_tier`)
         #[arg(long)]
         provenance: Option<PathBuf>,
+        /// Apply machine-applicable fixes and format CST before checking
+        #[arg(long)]
+        fix: bool,
+        /// Include deterministic remediation explanations for any reported diagnostic codes
+        #[arg(long)]
+        explain: bool,
     },
     /// Deterministic offline explanation for an XR diagnostic code
     Explain { code: String },
@@ -255,7 +261,94 @@ fn run() -> anyhow::Result<ExitCode> {
             timings,
             deny_warnings,
             provenance,
+            fix,
+            explain,
         } => {
+            if fix || explain {
+                let rep =
+                    xr_mcp::compound_tools::verify_and_autofix_path(&file, fix, deny_warnings)?;
+                if let Some(prov_path) = provenance.as_deref() {
+                    if let Some(pkg_dir) = resolve_package_dir(&file) {
+                        let prov = build_provenance_for_package(&pkg_dir)?;
+                        write_provenance_atomic(prov_path, &prov)?;
+                    } else if let Ok(src) = fs::read_to_string(&file)
+                        && let Ok(prov) = build_provenance_for_source(&file.to_string_lossy(), &src)
+                    {
+                        write_provenance_atomic(prov_path, &prov)?;
+                    }
+                }
+                if timings {
+                    eprintln!(
+                        "timings_us parse={} hir={} typecheck={} total={}",
+                        rep.timings.parse_us,
+                        rep.timings.hir_us,
+                        rep.timings.typecheck_us,
+                        rep.timings.total_us
+                    );
+                }
+                match format {
+                    OutputFormat::AgentJson => {
+                        println!("{}", serde_json::to_string_pretty(&rep)?);
+                    }
+                    OutputFormat::Human => {
+                        if rep.applied_fixes > 0 || rep.formatted {
+                            println!(
+                                "xr autofix: applied {} fix(es){}",
+                                rep.applied_fixes,
+                                if rep.formatted { ", CST formatted" } else { "" }
+                            );
+                        }
+                        let fallback_src = rep
+                            .source
+                            .clone()
+                            .unwrap_or_else(|| fs::read_to_string(&file).unwrap_or_default());
+                        let mut printed_explain = std::collections::BTreeSet::new();
+                        for d in &rep.diagnostics {
+                            let src = if rep.source.is_some() {
+                                fallback_src.as_str()
+                            } else {
+                                ""
+                            };
+                            if src.is_empty() {
+                                let disk =
+                                    fs::read_to_string(&d.primary_span.file).unwrap_or_default();
+                                println!("{}", render_human(d, &disk));
+                            } else {
+                                println!("{}", render_human(d, src));
+                            }
+                            if explain
+                                && printed_explain.insert(d.code.clone())
+                                && let Some(exp) = rep.explanations.get(&d.code)
+                            {
+                                println!("  Remediation ({}): {}", d.code, exp.remediation);
+                            }
+                        }
+                        if rep.clean {
+                            let k_info: Vec<String> = rep
+                                .native_kernels
+                                .iter()
+                                .map(|k| format!("{}[{}, {}]", k.function, k.guard_tier, k.fp_mode))
+                                .collect();
+                            println!(
+                                "xr check OK: {} ({} @native kernel(s){}, {} elided call(s))",
+                                file.display(),
+                                k_info.len(),
+                                if k_info.is_empty() {
+                                    String::new()
+                                } else {
+                                    format!(": {}", k_info.join(", "))
+                                },
+                                rep.elided_call_sites.len()
+                            );
+                        }
+                    }
+                }
+                return Ok(if rep.clean {
+                    ExitCode::SUCCESS
+                } else {
+                    ExitCode::from(1)
+                });
+            }
             if let Some(pkg_dir) = resolve_package_dir(&file) {
                 let rep = check_package_dir(&pkg_dir)?;
                 if let Some(prov_path) = provenance.as_deref() {

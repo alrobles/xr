@@ -21,14 +21,18 @@
 - [Release v0.1.0 Gate G6 Benchmark & Audit Dossier](docs/benchmarks/G6_RELEASE_DOSSIER_V0_1_0.md)
 - [Release v0.3.0 Benchmark & Verification Dossier](docs/benchmarks/RELEASE_DOSSIER_V0_3_0.md)
 - [Release v0.4.0 Benchmark & Verification Dossier](docs/benchmarks/RELEASE_DOSSIER_V0_4_0.md)
+- [Release v0.4.1 Benchmark & Verification Dossier](docs/benchmarks/RELEASE_DOSSIER_V0_4_1.md)
+- [XR-AgentBench Phase 2: Skill, MCP & Multi-Tier Evaluation](docs/benchmarks/AGENT_AB_PHASE2_SKILL_MCP.md)
+- [XR-AgentBench Case Study (T09): Standalone Nelder-Mead & Niche MLE](docs/benchmarks/AGENT_AB_CASE_STUDY_NELDER_MEAD.md)
 - [ADR-005: Gradual Contracts, Kahan-SIMD8 & Bidirectional R Bridge (ES)](docs/ADR-005-gradual-contracts-and-native-simd.md)
 - [Roadmap v0.4.0 (Issues #35–#39)](docs/roadmap/XR_V0_4_0_GRADUAL_CONTRACTS_ROADMAP.md)
 - [4-Way Optimizer & XRAN Package Manager Benchmark](docs/benchmarks/XRAN_UCMINF_4WAY_BENCHMARK.md)
 
-## Quickstart (`v0.4.0`)
+## Quickstart (`v0.4.1`)
 
 ```bash
 cargo build --release --locked -p xr-cli -p xr-worker
+xr check --fix --explain --deny-warnings path/to/file.xr
 xr check path/to/file.xr --format agent-json
 xr run --daemon --plot-out plot.svg path/to/script.xr
 xr init && xr add ucminfrust.xr && xr lock && xr sync

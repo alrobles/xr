@@ -8,6 +8,7 @@ mod native_emit;
 mod native_expr;
 pub mod native_lower;
 mod native_reduce;
+mod native_stmt;
 pub mod provenance;
 pub mod pure_r;
 

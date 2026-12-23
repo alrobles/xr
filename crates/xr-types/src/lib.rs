@@ -10,6 +10,7 @@ pub mod lattice;
 pub mod linter;
 mod linter_contracts;
 pub mod native_check;
+mod native_layout;
 pub mod pkg_env;
 pub mod types;
 

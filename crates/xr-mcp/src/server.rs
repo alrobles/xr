@@ -180,6 +180,58 @@ fn tool_definitions() -> Value {
                 },
                 "required": ["pkg_dir", "cas_dir"]
             }
+        },
+        {
+            "name": "xr_verify_and_autofix",
+            "description": "Apply machine-applicable fixes, format CST, check types/contracts, and return SIMD/elision telemetry + inline explain guidance.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "path": { "type": "string" },
+                    "file": { "type": "string" },
+                    "source": { "type": "string" },
+                    "write": { "type": "boolean" },
+                    "deny_warnings": { "type": "boolean" }
+                }
+            }
+        },
+        {
+            "name": "xr_donate_pure_r",
+            "description": "Donate an .xr file, source string, or package directory into zero-residue standard R (--pure-r).",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "path": { "type": "string" },
+                    "source": { "type": "string" },
+                    "out": { "type": "string" }
+                }
+            }
+        },
+        {
+            "name": "xr_verify_s2_stubs",
+            "description": "Write (optional) and verify canonical inst/stubs/<pkg>.d.xr XRAN S2_AUTO_GATED SHA-256 parity.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "pkg_dir": { "type": "string" },
+                    "write": { "type": "boolean" }
+                },
+                "required": ["pkg_dir"]
+            }
+        },
+        {
+            "name": "xr_run_verified",
+            "description": "Statically verify an .xr script (--deny-warnings) and execute it in the warm xr-worker daemon.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "path": { "type": "string" },
+                    "deny_warnings": { "type": "boolean" },
+                    "daemon": { "type": "boolean" },
+                    "args": { "type": "array", "items": { "type": "string" } }
+                },
+                "required": ["path"]
+            }
         }
     ])
 }
@@ -320,11 +372,15 @@ fn call_tool(name: &str, args: &Value) -> Result<Value, (i64, String)> {
                 Err(err) => Ok(mcp_text_result(err.to_string(), true)),
             }
         }
+        "xr_verify_and_autofix" => crate::compound_tools::mcp_verify_and_autofix(args),
+        "xr_donate_pure_r" => crate::compound_tools::mcp_donate_pure_r(args),
+        "xr_verify_s2_stubs" => crate::compound_tools::mcp_verify_s2_stubs(args),
+        "xr_run_verified" => crate::compound_tools::mcp_run_verified(args),
         _ => Err((-32602, format!("Unknown tool: {name}"))),
     }
 }
 
-fn mcp_text_result(text: String, is_error: bool) -> Value {
+pub(crate) fn mcp_text_result(text: String, is_error: bool) -> Value {
     json!({
         "content": [{ "type": "text", "text": text }],
         "isError": is_error,
@@ -380,5 +436,90 @@ mod tests {
         let text = resp["result"]["content"][0]["text"].as_str().unwrap();
         let parsed: Value = serde_json::from_str(text).unwrap();
         assert!(parsed["diagnostics"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn compound_v040_tools_listed_and_callable() {
+        let list_req = json!({
+            "jsonrpc": "2.0",
+            "id": 10,
+            "method": "tools/list",
+            "params": {}
+        });
+        let list_resp = handle_mcp_jsonrpc(&list_req.to_string()).unwrap();
+        let tools = list_resp["result"]["tools"].as_array().unwrap();
+        assert_eq!(tools.len(), 12);
+
+        let verify_req = json!({
+            "jsonrpc": "2.0",
+            "id": 11,
+            "method": "tools/call",
+            "params": {
+                "name": "xr_verify_and_autofix",
+                "arguments": {
+                    "file": "demo.xr",
+                    "source": "f <- function(x: Numeric!finite): Numeric { x + 1.0 }\n"
+                }
+            }
+        });
+        let verify_resp = handle_mcp_jsonrpc(&verify_req.to_string()).unwrap();
+        let verify_txt = verify_resp["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap();
+        let verify_json: Value = serde_json::from_str(verify_txt).unwrap();
+        assert_eq!(verify_json["clean"], true);
+
+        let donate_req = json!({
+            "jsonrpc": "2.0",
+            "id": 12,
+            "method": "tools/call",
+            "params": {
+                "name": "xr_donate_pure_r",
+                "arguments": {
+                    "source": "f <- function(x: Numeric!finite): Numeric { x + 1.0 }\n"
+                }
+            }
+        });
+        let donate_resp = handle_mcp_jsonrpc(&donate_req.to_string()).unwrap();
+        let donate_txt = donate_resp["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap();
+        let donate_json: Value = serde_json::from_str(donate_txt).unwrap();
+        assert_eq!(donate_json["status"], "ok");
+        assert!(
+            donate_json["r_source"]
+                .as_str()
+                .unwrap()
+                .contains("stopifnot(all(is.finite(x)))")
+        );
+
+        let tmp = tempfile::tempdir().unwrap();
+        let pkg = tmp.path().join("s2demo");
+        fs::create_dir_all(pkg.join("R")).unwrap();
+        fs::write(
+            pkg.join("DESCRIPTION"),
+            "Package: s2demo\nTitle: Demo\nVersion: 0.1.0\nLicense: MIT\n",
+        )
+        .unwrap();
+        fs::write(pkg.join("NAMESPACE"), "export(add_one)\n").unwrap();
+        fs::write(
+            pkg.join("R/add.xr"),
+            "add_one <- function(x: Numeric!finite): Numeric { x + 1.0 }\n",
+        )
+        .unwrap();
+
+        let s2_req = json!({
+            "jsonrpc": "2.0",
+            "id": 13,
+            "method": "tools/call",
+            "params": {
+                "name": "xr_verify_s2_stubs",
+                "arguments": { "pkg_dir": pkg.to_string_lossy(), "write": true }
+            }
+        });
+        let s2_resp = handle_mcp_jsonrpc(&s2_req.to_string()).unwrap();
+        let s2_txt = s2_resp["result"]["content"][0]["text"].as_str().unwrap();
+        let s2_json: Value = serde_json::from_str(s2_txt).unwrap();
+        assert_eq!(s2_json["valid"], true);
     }
 }

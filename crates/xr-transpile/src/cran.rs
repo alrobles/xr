@@ -241,7 +241,9 @@ fn copy_pkg_dir(
             && has_line_anchored_xr_directive(&source)
         {
             let bundle = transpile_xr_for_cran(&source)?;
-            if bundle.has_native {
+            let unchanged =
+                crate::fmt::format_xr_source(&source).is_ok_and(|fmt| fmt == bundle.r_source);
+            if bundle.has_native || !unchanged {
                 fs::write(&target, &bundle.r_source)?;
                 accumulated_kernels.extend(bundle.kernels);
                 report.transpiled_files += 1;

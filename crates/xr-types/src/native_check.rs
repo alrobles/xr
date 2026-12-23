@@ -71,7 +71,12 @@ fn is_static_native_numeric_type(ty: &XrType) -> bool {
     )
 }
 
-fn emit_xr0405(checker: &mut Checker<'_>, range: TextRange, symbol: Option<&str>, msg: String) {
+pub(crate) fn emit_xr0405(
+    checker: &mut Checker<'_>,
+    range: TextRange,
+    symbol: Option<&str>,
+    msg: String,
+) {
     let span = checker.index.span_for_range(checker.file, range);
     checker.diagnostics.push(DiagnosticIr::with_fixes(
         "XR0405",
@@ -212,6 +217,9 @@ pub(crate) fn validate_native_program(checker: &mut Checker<'_>) {
 
         let diag_before = checker.diagnostics.len();
         validate_native_body(checker, body, &mut locals, fn_name.as_deref());
+        if checker.diagnostics.len() == diag_before {
+            crate::native_layout::validate_native_no_std_layout(checker, &params, body);
+        }
         if checker.diagnostics.len() == diag_before {
             crate::contract_diagnostics::check_native_proof_diagnostics(
                 checker,

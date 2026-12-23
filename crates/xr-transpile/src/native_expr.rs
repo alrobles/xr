@@ -134,6 +134,34 @@ fn lower_vec_r_expr(prog: &HirProgram, source: &str, eid: ExprId, loop_var: &str
     }
 }
 
+pub(crate) fn build_native_fallback_stopifnot(
+    prog: &HirProgram,
+    source: &str,
+    fn_id: ExprId,
+    params: &[(String, bool)],
+    param_kinds: &[crate::native_lower::ParamKind],
+) -> String {
+    let aliases = crate::pure_r::collect_type_aliases(prog);
+    let mut clauses =
+        crate::pure_r::collect_fn_synthesized_stopifnot_clauses(prog, source, fn_id, &aliases);
+    for ((pname, _), kind) in params.iter().zip(param_kinds.iter()) {
+        if matches!(kind, crate::native_lower::ParamKind::IntVec) {
+            let int_cl = format!("is.integer({pname})");
+            if !clauses
+                .iter()
+                .any(|c| c.split_whitespace().collect::<Vec<_>>().join(" ") == int_cl)
+            {
+                clauses.push(int_cl);
+            }
+        }
+    }
+    if clauses.is_empty() {
+        String::new()
+    } else {
+        format!("  stopifnot({})\n", clauses.join(", "))
+    }
+}
+
 pub(crate) fn lower_subset_lhs(
     prog: &HirProgram,
     source: &str,
@@ -146,8 +174,8 @@ pub(crate) fn lower_subset_lhs(
     {
         let idx = lower_expr_target(prog, source, *idx_id, lang, &BTreeSet::new());
         return match lang {
-            TargetLang::Rust => format!("{name}_out[(({idx}) as usize).saturating_sub(1)]"),
-            TargetLang::C99 => format!("{name}_out[(size_t)({idx}) - 1]"),
+            TargetLang::Rust => format!("out_out[(({idx}) as usize).saturating_sub(1)]"),
+            TargetLang::C99 => format!("out_out[(size_t)({idx}) - 1]"),
             TargetLang::RFallback => format!("{name}[{idx}]"),
         };
     }
@@ -317,11 +345,26 @@ pub(crate) fn lower_expr_target_ctx_elide(
                 }
                 if matches!(lang, TargetLang::C99)
                     && let Some(c) = cert
-                    && c.proven_in_bounds_accesses.contains(&eid.0)
-                    && let Some((lv, zvar)) = loop_0b
-                    && matches!(&prog.expr(*idx_id).kind, HirExprKind::Ident(v) if v == lv)
                 {
-                    return format!("{name}_in[{zvar}]");
+                    if let Some((_, idx_vec)) = c
+                        .clamped_gather_accesses
+                        .iter()
+                        .find(|(geid, _)| *geid == eid)
+                        && let Some((_, zvar)) = loop_0b
+                    {
+                        if elide_guards {
+                            return format!("{name}_in[(size_t)({idx_vec}_in[{zvar}] - 1)]");
+                        }
+                        return format!(
+                            "({idx_vec}_in[{zvar}] < 1 || (size_t){idx_vec}_in[{zvar}] > {name}_len ? (__xr_oob = 1, {name}_in[0]) : {name}_in[(size_t)({idx_vec}_in[{zvar}] - 1)])"
+                        );
+                    }
+                    if c.proven_in_bounds_accesses.contains(&eid.0)
+                        && let Some((lv, zvar)) = loop_0b
+                        && matches!(&prog.expr(*idx_id).kind, HirExprKind::Ident(v) if v == lv)
+                    {
+                        return format!("{name}_in[{zvar}]");
+                    }
                 }
                 let idx = lower_expr_target_ctx_elide(
                     prog,
@@ -337,7 +380,9 @@ pub(crate) fn lower_expr_target_ctx_elide(
                     TargetLang::Rust => format!(
                         "{{ let idx0 = (({idx}) as usize).saturating_sub(1); if idx0 >= {name}_in.len() {{ return -2; }} {name}_in[idx0] }}"
                     ),
-                    TargetLang::C99 => format!("{name}_in[(size_t)({idx}) - 1]"),
+                    TargetLang::C99 => format!(
+                        "(((size_t)({idx}) < 1 || (size_t)({idx}) > {name}_len) ? 0.0 : {name}_in[(size_t)({idx}) - 1])"
+                    ),
                     TargetLang::RFallback => format!("{name}[{idx}]"),
                 };
             }

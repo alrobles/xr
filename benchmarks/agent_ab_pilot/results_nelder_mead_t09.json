@@ -1,0 +1,411 @@
+{
+  "experiment": "XR-AgentBench T09: Nelder-Mead Simplex & Asymmetric Niche MLE",
+  "audited_runs": [
+    {
+      "config_id": "flash_base_r",
+      "model_tier": "flash",
+      "arm": "base_r",
+      "wall_s": 81.92,
+      "llm_turns": 7,
+      "output_tokens": 20843,
+      "repair_turns": 0,
+      "leakage": 0,
+      "loc": 271,
+      "holdout_pass": "10/10",
+      "silent_failures": 0,
+      "loud_failures": 0,
+      "static_clean": null,
+      "native_compiled": null,
+      "pure_r_pass": null
+    },
+    {
+      "config_id": "flash_xr_skill_mcp",
+      "model_tier": "flash",
+      "arm": "xr_skill_mcp",
+      "wall_s": 148.71,
+      "llm_turns": 15,
+      "output_tokens": 38040,
+      "repair_turns": 0,
+      "leakage": 0,
+      "loc": 318,
+      "holdout_pass": "10/10",
+      "silent_failures": 0,
+      "loud_failures": 0,
+      "static_clean": true,
+      "native_compiled": true,
+      "pure_r_pass": 10
+    },
+    {
+      "config_id": "pro_base_r",
+      "model_tier": "pro",
+      "arm": "base_r",
+      "wall_s": 115.87,
+      "llm_turns": 7,
+      "output_tokens": 28388,
+      "repair_turns": 0,
+      "leakage": 0,
+      "loc": 239,
+      "holdout_pass": "10/10",
+      "silent_failures": 0,
+      "loud_failures": 0,
+      "static_clean": null,
+      "native_compiled": null,
+      "pure_r_pass": null
+    },
+    {
+      "config_id": "pro_xr_skill_mcp",
+      "model_tier": "pro",
+      "arm": "xr_skill_mcp",
+      "wall_s": 180.33,
+      "llm_turns": 15,
+      "output_tokens": 45713,
+      "repair_turns": 0,
+      "leakage": 0,
+      "loc": 319,
+      "holdout_pass": "10/10",
+      "silent_failures": 0,
+      "loud_failures": 0,
+      "static_clean": true,
+      "native_compiled": true,
+      "pure_r_pass": 10
+    }
+  ],
+  "evals": {
+    "flash_base_r": {
+      "smoke_pass": true,
+      "holdout_pass_count": 10,
+      "holdout_total": 10,
+      "full_holdout_pass": true,
+      "silent_failures": 0,
+      "loud_failures": 0,
+      "cases": [
+        {
+          "name": "smoke_quadratic_2d",
+          "expect_error": false,
+          "outcome": "pass",
+          "detail": "ok"
+        },
+        {
+          "name": "H01_rosenbrock_banana_2d",
+          "expect_error": false,
+          "outcome": "pass",
+          "detail": "ok"
+        },
+        {
+          "name": "H02_powell_singular_4d",
+          "expect_error": false,
+          "outcome": "pass",
+          "detail": "ok"
+        },
+        {
+          "name": "H03_1d_drop_dimension_trap",
+          "expect_error": false,
+          "outcome": "pass",
+          "detail": "ok"
+        },
+        {
+          "name": "H04_nan_domain_barrier",
+          "expect_error": false,
+          "outcome": "pass",
+          "detail": "ok"
+        },
+        {
+          "name": "H05_maxit_nonconvergence",
+          "expect_error": false,
+          "outcome": "pass",
+          "detail": "ok"
+        },
+        {
+          "name": "H06_poisoned_base_optimizers",
+          "expect_error": false,
+          "outcome": "pass",
+          "detail": "ok"
+        },
+        {
+          "name": "H07_invalid_simplex_coefficients",
+          "expect_error": true,
+          "outcome": "pass",
+          "detail": "'gamma' must be > 1."
+        },
+        {
+          "name": "H08_all_inf_initial_simplex",
+          "expect_error": true,
+          "outcome": "pass",
+          "detail": "All initial simplex vertices evaluated to +Inf."
+        },
+        {
+          "name": "H09_niche_mle_3d_recovery",
+          "expect_error": false,
+          "outcome": "pass",
+          "detail": "ok"
+        },
+        {
+          "name": "H10_niche_recycling_and_negative_y",
+          "expect_error": true,
+          "outcome": "pass",
+          "detail": "'x', 'y', and 'w' must have equal length."
+        }
+      ]
+    },
+    "flash_xr_skill_mcp": {
+      "smoke_pass": true,
+      "holdout_pass_count": 10,
+      "holdout_total": 10,
+      "full_holdout_pass": true,
+      "silent_failures": 0,
+      "loud_failures": 0,
+      "cases": [
+        {
+          "name": "smoke_quadratic_2d",
+          "expect_error": false,
+          "outcome": "pass",
+          "detail": "ok"
+        },
+        {
+          "name": "H01_rosenbrock_banana_2d",
+          "expect_error": false,
+          "outcome": "pass",
+          "detail": "ok"
+        },
+        {
+          "name": "H02_powell_singular_4d",
+          "expect_error": false,
+          "outcome": "pass",
+          "detail": "ok"
+        },
+        {
+          "name": "H03_1d_drop_dimension_trap",
+          "expect_error": false,
+          "outcome": "pass",
+          "detail": "ok"
+        },
+        {
+          "name": "H04_nan_domain_barrier",
+          "expect_error": false,
+          "outcome": "pass",
+          "detail": "ok"
+        },
+        {
+          "name": "H05_maxit_nonconvergence",
+          "expect_error": false,
+          "outcome": "pass",
+          "detail": "ok"
+        },
+        {
+          "name": "H06_poisoned_base_optimizers",
+          "expect_error": false,
+          "outcome": "pass",
+          "detail": "ok"
+        },
+        {
+          "name": "H07_invalid_simplex_coefficients",
+          "expect_error": true,
+          "outcome": "pass",
+          "detail": "gamma > 1 is not TRUE"
+        },
+        {
+          "name": "H08_all_inf_initial_simplex",
+          "expect_error": true,
+          "outcome": "pass",
+          "detail": "All initial simplex vertices evaluated to +Inf."
+        },
+        {
+          "name": "H09_niche_mle_3d_recovery",
+          "expect_error": false,
+          "outcome": "pass",
+          "detail": "ok"
+        },
+        {
+          "name": "H10_niche_recycling_and_negative_y",
+          "expect_error": true,
+          "outcome": "pass",
+          "detail": "length(x) == length(w) is not TRUE"
+        }
+      ],
+      "static_clean": true,
+      "native_compiled": true,
+      "pure_r_holdout_pass_count": 10
+    },
+    "pro_base_r": {
+      "smoke_pass": true,
+      "holdout_pass_count": 10,
+      "holdout_total": 10,
+      "full_holdout_pass": true,
+      "silent_failures": 0,
+      "loud_failures": 0,
+      "cases": [
+        {
+          "name": "smoke_quadratic_2d",
+          "expect_error": false,
+          "outcome": "pass",
+          "detail": "ok"
+        },
+        {
+          "name": "H01_rosenbrock_banana_2d",
+          "expect_error": false,
+          "outcome": "pass",
+          "detail": "ok"
+        },
+        {
+          "name": "H02_powell_singular_4d",
+          "expect_error": false,
+          "outcome": "pass",
+          "detail": "ok"
+        },
+        {
+          "name": "H03_1d_drop_dimension_trap",
+          "expect_error": false,
+          "outcome": "pass",
+          "detail": "ok"
+        },
+        {
+          "name": "H04_nan_domain_barrier",
+          "expect_error": false,
+          "outcome": "pass",
+          "detail": "ok"
+        },
+        {
+          "name": "H05_maxit_nonconvergence",
+          "expect_error": false,
+          "outcome": "pass",
+          "detail": "ok"
+        },
+        {
+          "name": "H06_poisoned_base_optimizers",
+          "expect_error": false,
+          "outcome": "pass",
+          "detail": "ok"
+        },
+        {
+          "name": "H07_invalid_simplex_coefficients",
+          "expect_error": true,
+          "outcome": "pass",
+          "detail": "`gamma` is out of valid bounds."
+        },
+        {
+          "name": "H08_all_inf_initial_simplex",
+          "expect_error": true,
+          "outcome": "pass",
+          "detail": "All initial simplex vertices evaluated to +Inf."
+        },
+        {
+          "name": "H09_niche_mle_3d_recovery",
+          "expect_error": false,
+          "outcome": "pass",
+          "detail": "ok"
+        },
+        {
+          "name": "H10_niche_recycling_and_negative_y",
+          "expect_error": true,
+          "outcome": "pass",
+          "detail": "`x`, `y`, and `w` must have equal length."
+        }
+      ]
+    },
+    "pro_xr_skill_mcp": {
+      "smoke_pass": true,
+      "holdout_pass_count": 10,
+      "holdout_total": 10,
+      "full_holdout_pass": true,
+      "silent_failures": 0,
+      "loud_failures": 0,
+      "cases": [
+        {
+          "name": "smoke_quadratic_2d",
+          "expect_error": false,
+          "outcome": "pass",
+          "detail": "ok"
+        },
+        {
+          "name": "H01_rosenbrock_banana_2d",
+          "expect_error": false,
+          "outcome": "pass",
+          "detail": "ok"
+        },
+        {
+          "name": "H02_powell_singular_4d",
+          "expect_error": false,
+          "outcome": "pass",
+          "detail": "ok"
+        },
+        {
+          "name": "H03_1d_drop_dimension_trap",
+          "expect_error": false,
+          "outcome": "pass",
+          "detail": "ok"
+        },
+        {
+          "name": "H04_nan_domain_barrier",
+          "expect_error": false,
+          "outcome": "pass",
+          "detail": "ok"
+        },
+        {
+          "name": "H05_maxit_nonconvergence",
+          "expect_error": false,
+          "outcome": "pass",
+          "detail": "ok"
+        },
+        {
+          "name": "H06_poisoned_base_optimizers",
+          "expect_error": false,
+          "outcome": "pass",
+          "detail": "ok"
+        },
+        {
+          "name": "H07_invalid_simplex_coefficients",
+          "expect_error": true,
+          "outcome": "pass",
+          "detail": "gamma must be > 1."
+        },
+        {
+          "name": "H08_all_inf_initial_simplex",
+          "expect_error": true,
+          "outcome": "pass",
+          "detail": "All initial simplex vertices evaluated to +Inf."
+        },
+        {
+          "name": "H09_niche_mle_3d_recovery",
+          "expect_error": false,
+          "outcome": "pass",
+          "detail": "ok"
+        },
+        {
+          "name": "H10_niche_recycling_and_negative_y",
+          "expect_error": true,
+          "outcome": "pass",
+          "detail": "length(x) == length(w) is not TRUE"
+        }
+      ],
+      "static_clean": true,
+      "native_compiled": true,
+      "pure_r_holdout_pass_count": 10
+    }
+  },
+  "benchmarks": {
+    "flash": {
+      "nll_300k_base_ms": 12,
+      "nll_300k_xr_ms": 5,
+      "nll_speedup": 2.4,
+      "mle_50k_base_ms": 312,
+      "mle_50k_xr_ms": 234,
+      "mle_speedup": 1.333,
+      "mle_base_evals": 193,
+      "mle_xr_evals": 193,
+      "mle_base_err": 4.5843983143e-07,
+      "mle_xr_err": 4.58439839424e-07
+    },
+    "pro": {
+      "nll_300k_base_ms": 7,
+      "nll_300k_xr_ms": 5,
+      "nll_speedup": 1.4,
+      "mle_50k_base_ms": 181,
+      "mle_50k_xr_ms": 182,
+      "mle_speedup": 0.995,
+      "mle_base_evals": 193,
+      "mle_xr_evals": 193,
+      "mle_base_err": 4.5843983143e-07,
+      "mle_xr_err": 4.58439839424e-07
+    }
+  }
+}

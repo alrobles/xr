@@ -50,77 +50,15 @@ pub fn transpile_xr_to_pure_r(source: &str) -> anyhow::Result<String> {
     let mut edits = Vec::new();
     for (idx, expr) in prog.exprs.iter().enumerate() {
         let fn_id = ExprId(idx as u32);
-        let HirExprKind::Function { params, body, .. } = &expr.kind else {
+        let HirExprKind::Function { body, .. } = &expr.kind else {
             continue;
         };
-        let fc = prog.contracts_of(fn_id).cloned().unwrap_or_default();
-        let existing_norm =
-            collect_existing_stopifnot_clauses(&prog, source, *body, fc.leading_stopifnot_count);
-        let mut covered_atoms: Vec<ContractAtom> = fc.soft_requires.clone();
-        let mut new_clauses = Vec::new();
-
-        for raw_cl in &fc.raw_requires_clauses {
-            let mut cl_atoms = Vec::new();
-            parse_text_contract_clauses(raw_cl, &mut cl_atoms);
-            let already_by_atom =
-                !cl_atoms.is_empty() && cl_atoms.iter().all(|a| covered_atoms.contains(a));
-            let norm = normalize_ws(raw_cl);
-            if already_by_atom || existing_norm.contains(&norm) {
-                continue;
-            }
-            covered_atoms.extend(cl_atoms);
-            new_clauses.push(raw_cl.clone());
-        }
-
-        for p in params {
-            if let Some(ref ty) = p.ty {
-                let resolved = resolve_alias(ty, &type_aliases, 0);
-                if has_finite_refinement(&resolved) {
-                    let atom = ContractAtom::AllFinite(p.name.clone());
-                    let clause = format!("all(is.finite({}))", p.name);
-                    if !covered_atoms.contains(&atom)
-                        && !existing_norm.contains(&normalize_ws(&clause))
-                    {
-                        covered_atoms.push(atom);
-                        new_clauses.push(clause);
-                    }
-                } else if has_nona_refinement(&resolved) {
-                    let atom_na = ContractAtom::NoNa(p.name.clone());
-                    let atom_fin = ContractAtom::AllFinite(p.name.clone());
-                    let clause = format!("!anyNA({})", p.name);
-                    if !covered_atoms.contains(&atom_na)
-                        && !covered_atoms.contains(&atom_fin)
-                        && !existing_norm.contains(&normalize_ws(&clause))
-                    {
-                        covered_atoms.push(atom_na);
-                        new_clauses.push(clause);
-                    }
-                }
-            }
-        }
-
+        let new_clauses =
+            collect_fn_synthesized_stopifnot_clauses(&prog, source, fn_id, &type_aliases);
         if new_clauses.is_empty() {
             continue;
         }
-        let stop_stmt = format!("stopifnot({})", new_clauses.join(", "));
-        let body_expr = prog.expr(*body);
-        let b_start = usize::from(body_expr.range.start());
-        let b_end = usize::from(body_expr.range.end());
-        if matches!(body_expr.kind, HirExprKind::Block(_))
-            && source.get(b_start..b_start + 1) == Some("{")
-        {
-            edits.push(ByteEdit {
-                start: b_start + 1,
-                end: b_start + 1,
-                replacement: format!("\n  {stop_stmt}"),
-            });
-        } else if let Some(body_txt) = source.get(b_start..b_end) {
-            edits.push(ByteEdit {
-                start: b_start,
-                end: b_end,
-                replacement: format!("{{\n  {stop_stmt}\n  {body_txt}\n}}"),
-            });
-        }
+        push_stopifnot_edit(source, &prog, *body, &new_clauses, false, &mut edits);
     }
 
     let mut stage1 = source.to_string();
@@ -314,6 +252,150 @@ fn collect_existing_stopifnot_clauses(
 
 fn normalize_ws(s: &str) -> String {
     s.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+pub(crate) fn collect_type_aliases(prog: &HirProgram) -> BTreeMap<String, HirTypeExpr> {
+    let mut type_aliases = BTreeMap::new();
+    for stmt in &prog.stmts {
+        if let HirStmt::TypeDecl { name, ty, .. } = stmt {
+            type_aliases.insert(name.clone(), ty.clone());
+        }
+    }
+    type_aliases
+}
+
+pub(crate) fn collect_fn_synthesized_stopifnot_clauses(
+    prog: &HirProgram,
+    source: &str,
+    fn_id: ExprId,
+    type_aliases: &BTreeMap<String, HirTypeExpr>,
+) -> Vec<String> {
+    let HirExprKind::Function { params, body, .. } = &prog.expr(fn_id).kind else {
+        return Vec::new();
+    };
+    let fc = prog.contracts_of(fn_id).cloned().unwrap_or_default();
+    let existing_norm =
+        collect_existing_stopifnot_clauses(prog, source, *body, fc.leading_stopifnot_count);
+    let mut covered_atoms: Vec<ContractAtom> = fc.soft_requires.clone();
+    let mut new_clauses = Vec::new();
+
+    for raw_cl in &fc.raw_requires_clauses {
+        let mut cl_atoms = Vec::new();
+        parse_text_contract_clauses(raw_cl, &mut cl_atoms);
+        let already_by_atom =
+            !cl_atoms.is_empty() && cl_atoms.iter().all(|a| covered_atoms.contains(a));
+        let norm = normalize_ws(raw_cl);
+        if already_by_atom || existing_norm.contains(&norm) {
+            continue;
+        }
+        covered_atoms.extend(cl_atoms);
+        new_clauses.push(raw_cl.clone());
+    }
+
+    for p in params {
+        if let Some(ref ty) = p.ty {
+            let resolved = resolve_alias(ty, type_aliases, 0);
+            if has_finite_refinement(&resolved) {
+                let atom = ContractAtom::AllFinite(p.name.clone());
+                let clause = format!("all(is.finite({}))", p.name);
+                if !covered_atoms.contains(&atom) && !existing_norm.contains(&normalize_ws(&clause))
+                {
+                    covered_atoms.push(atom);
+                    new_clauses.push(clause);
+                }
+            } else if has_nona_refinement(&resolved) {
+                let atom_na = ContractAtom::NoNa(p.name.clone());
+                let atom_fin = ContractAtom::AllFinite(p.name.clone());
+                let clause = format!("!anyNA({})", p.name);
+                if !covered_atoms.contains(&atom_na)
+                    && !covered_atoms.contains(&atom_fin)
+                    && !existing_norm.contains(&normalize_ws(&clause))
+                {
+                    covered_atoms.push(atom_na);
+                    new_clauses.push(clause);
+                }
+            }
+        }
+    }
+    new_clauses
+}
+
+fn push_stopifnot_edit(
+    source: &str,
+    prog: &HirProgram,
+    body: ExprId,
+    new_clauses: &[String],
+    single_line: bool,
+    edits: &mut Vec<ByteEdit>,
+) {
+    let stop_stmt = format!("stopifnot({})", new_clauses.join(", "));
+    let body_expr = prog.expr(body);
+    let b_start = usize::from(body_expr.range.start());
+    let b_end = usize::from(body_expr.range.end());
+    if matches!(body_expr.kind, HirExprKind::Block(_))
+        && source.get(b_start..b_start + 1) == Some("{")
+    {
+        let replacement = if single_line {
+            format!(" {stop_stmt}; ")
+        } else {
+            format!("\n  {stop_stmt}\n  ")
+        };
+        edits.push(ByteEdit {
+            start: b_start + 1,
+            end: b_start + 1,
+            replacement,
+        });
+    } else if let Some(body_txt) = source.get(b_start..b_end) {
+        let replacement = if single_line {
+            format!("{{ {stop_stmt}; {body_txt} }}")
+        } else {
+            format!("{{\n  {stop_stmt}\n  {body_txt}\n}}")
+        };
+        edits.push(ByteEdit {
+            start: b_start,
+            end: b_end,
+            replacement,
+        });
+    }
+}
+
+/// Injects deduplicated `stopifnot(...)` preconditions into non-`@native` functions for
+/// `xr build --cran` and `xr run` while preserving `# @requires` comments for `.d.xr` parity.
+pub(crate) fn inject_contract_stopifnot_non_native(
+    source: &str,
+    single_line: bool,
+) -> anyhow::Result<String> {
+    let parsed = parse(source, RParserOptions::default());
+    if parsed.has_errors() {
+        return Ok(source.to_string());
+    }
+    let prog = lower_program(&parsed.syntax());
+    let native_ids: BTreeSet<u32> = prog.native_fns.iter().map(|(id, _)| id.0).collect();
+    let type_aliases = collect_type_aliases(&prog);
+    let mut edits = Vec::new();
+    for (idx, expr) in prog.exprs.iter().enumerate() {
+        let fn_id = ExprId(idx as u32);
+        if native_ids.contains(&fn_id.0) {
+            continue;
+        }
+        let HirExprKind::Function { body, .. } = &expr.kind else {
+            continue;
+        };
+        let clauses = collect_fn_synthesized_stopifnot_clauses(&prog, source, fn_id, &type_aliases);
+        if clauses.is_empty() {
+            continue;
+        }
+        push_stopifnot_edit(source, &prog, *body, &clauses, single_line, &mut edits);
+    }
+    if edits.is_empty() {
+        return Ok(source.to_string());
+    }
+    let mut out = source.to_string();
+    edits.sort_by_key(|e| Reverse(e.start));
+    for e in edits {
+        out.replace_range(e.start..e.end, &e.replacement);
+    }
+    Ok(out)
 }
 
 fn resolve_alias(

@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "xr": {
+      "command": "xr",
+      "args": ["mcp"],
+      "description": "Extended R (xr v0.4.0+) static checker, autofixer, pure-R donator, S2 stub verifier, and warm execution MCP server"
+    }
+  }
+}

@@ -1,5 +1,6 @@
 //! Incremental static checking pipeline for MCP and CLI (`xr-syntax -> xr-hir -> xr-types -> xr-diagnostic`).
 
+pub mod compound_tools;
 pub mod ffi_c_abi;
 pub mod lib_stubs;
 pub mod lsp;

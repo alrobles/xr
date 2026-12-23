@@ -96,6 +96,7 @@ fn lower_stmt_list(
                         let fn_val = *value;
                         harvest_body_stopifnot(prog, root_text, fn_val, &mut fc);
                         if !fc.hard_requires.is_empty()
+                            || !fc.raw_requires_clauses.is_empty()
                             || !fc.soft_requires.is_empty()
                             || !fc.ensures.is_empty()
                             || pending_native.is_some()
