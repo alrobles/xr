@@ -1,0 +1,75 @@
+---
+title: "Getting Started with Extended R (xr)"
+author: "Angel Luis Robles Fernandez"
+description: "Gradual types, verified contracts, @native kernels, and vector SVG plots from .xrmd."
+---
+
+# Getting Started with Extended R (`xr`)
+
+In this executable article we write `.xr` code inside ```` ```{xr} ```` chunks that are statically verified by `xr check`, transpiled to zero-residue classic R with `--pure-r`, and rendered with embedded vector SVG plots without Pandoc.
+
+## 1. Asymmetric Ecological Suitability Curve (`# @native` + Contracts)
+
+```{xr, label="niche_setup"}
+# @native
+# @requires is.null(dim(x)), is.null(dim(mu)), is.null(dim(sigma)), is.null(dim(kappa))
+# @requires length(mu) == 1L, length(sigma) == 1L, length(kappa) == 1L
+# @requires sigma > 0.0, kappa > 0.0
+asymmetric_suitability <- function(
+  x: Numeric,
+  mu: Numeric!finite,
+  sigma: Numeric!finite,
+  kappa: Numeric!finite
+): Numeric {
+  m <- mu[1L]
+  s_pos <- sigma[1L]
+  s_neg <- s_pos * kappa[1L]
+  out <- numeric(length(x))
+  for (i in seq_along(x)) {
+    if (!is.finite(x[i])) {
+      return(NaN)
+    }
+    s <- if (x[i] >= m) s_pos else s_neg
+    z <- (x[i] - m) / s
+    out[i] <- exp(-0.5 * z * z)
+  }
+  out
+}
+
+x_grid <- seq(-3.0, 5.0, length.out = 200L)
+y_asym <- asymmetric_suitability(x_grid, 1.0, 0.8, 2.2)
+cat("max_suitability =", max(y_asym), "len =", length(y_asym), "\n")
+```
+
+## 2. Embedded Vector Plot (`SVG`)
+
+```{xr, label="niche_plot"}
+y_sym <- asymmetric_suitability(x_grid, 1.0, 0.8, 1.0)
+plot(
+  x_grid,
+  y_asym,
+  type = "l",
+  lwd = 2.5,
+  col = "#0f62fe",
+  xlab = "Environmental gradient (x)",
+  ylab = "Suitability",
+  main = "Asymmetric vs Symmetric Ecological Niche"
+)
+lines(x_grid, y_sym, lwd = 2.0, lty = 2L, col = "#cf222e")
+legend(
+  "topright",
+  legend = c("Asymmetric (kappa = 2.2)", "Symmetric (kappa = 1.0)"),
+  col = c("#0f62fe", "#cf222e"),
+  lty = c(1L, 2L),
+  lwd = c(2.5, 2.0),
+  bty = "n"
+)
+```
+
+## 3. Fail-Fast Contract Violation (`error = TRUE`)
+
+Unlike classic R, which silently propagates `NA` or recycles lengths, `xr` halts execution immediately when an argument violates `# @requires`:
+
+```{xr, label="contract_violation", error=TRUE}
+asymmetric_suitability(c(0.0, 1.0), 1.0, -0.5, 2.0)
+```

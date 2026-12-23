@@ -1,55 +1,55 @@
-# `xr` (Extended R) — Definición Formal del Producto (`v0.1`)
+# `xr` (Extended R) — Formal Product Definition (`v0.1`)
 
-> **Organización:** alrobles Factory · **Licencia del compilador/CLI:** MIT  
-> **Estado:** Contrato v0.1 adjudicado tras DiDAL Ronda 1 (`b1303651405f`) y Ronda 2 Tripartita (`f73e8265f303`), listo para ejecución de Commit 0 / Sprint 1A.
-
----
-
-## 1. Propuesta de Valor y Usuarios Objetivo
-
-`xr` es un **superset tipado gradual de R** (extensión `.xr`, modo compatible `#' @xr` en `.R`) y una **cadena de herramientas unificada en un solo binario Rust** diseñada para tres audiencias complementarias:
-
-1. **Agentes de código autónomos (IA):** Verificación estática sin arrancar R (`<15 ms` como objetivo experimental en scripts medianos), diagnósticos deterministas `--format=agent-json` / MCP (`xr.diagnostic.v1`) con detección de fallback al search path (`stats::df`, `package:datasets::iris`) y parches aplicables automáticamente seguros ante UTF-8 multibyte, tabuladores y comentarios.
-2. **Científicos y desarrolladores de paquetes R:** Retrocompatibilidad total (todo script `.R` válido es `.xr` válido), preservación de las 4 joyas ergonómicas de R (`|>`, `df$col`, `Formula`, `Scoped` data-masking), borrado de tipos hacia CRAN (`xr build --cran`), y gestor de paquetes determinista con `xr.lock` textual y CAS verificable.
-3. **Humanos que aprenden R:** Canal pedagógico `xr explain <CODE>` y `--explain` determinista, **cero LLMs en runtime**, que interpola exclusivamente hechos verificados del `DiagnosticIR` sobre plantillas auditadas.
-
-### No-Objetivos Explícitos de `v0.1` (Control de *Scope Creep*)
-- **NO** se reimplementan en `v0.1` las ~700 primitivas estadísticas C/Fortran de GNU R ni un JIT propio en Cranelift.
-- **NO** se distribuye, enlaza ni hace `dlopen` de `libR.so` dentro del binario `xr` (`ADR-003`).
-- **NO** se prometen optimizaciones *zero-copy* Arrow en `v0.1` (diferidas a `v0.2` con guardia explícita `null_count == 0 && min != i32::MIN` y matriz por `SEXPTYPE`).
-- **NO** se activa `warnPartialMatchDollar = TRUE` por defecto en código legacy ni se podan `.Environment` de fórmulas por defecto.
-- **NO** se depende de cosecha dinámica masiva en `kuhpc` ni de `reumanlab-alpha` para entregar el núcleo `v0.1`.
+> **Organization:** alrobles Factory · **Compiler/CLI License:** MIT  
+> **Status:** v0.1 Contract adjudicated after DiDAL Round 1 (`b1303651405f`) and Tripartite Round 2 (`f73e8265f303`), ready for Commit 0 / Sprint 1A execution.
 
 ---
 
-## 2. Especificación Gramatical EBNF `.xr` y Contrato de *Type Erasure*
+## 1. Value Proposition and Target Users
 
-Tras la verificación empírica contra GNU R 4.3.3 (`parse()`) y `refs/air/crates/air_r_parser/src/lexer.rs`, la gramática `.xr` restringe sus anotaciones a huecos verificados e incorpora guardas léxicas contra saltos de línea y separadores:
+`xr` is a **gradually typed superset of R** (`.xr` extension, `#' @xr` compatible mode in `.R`) and a **unified toolchain in a single Rust binary** designed for three complementary audiences:
+
+1. **Autonomous coding agents (AI):** Static verification without booting R (`<15 ms` experimental target on medium scripts), deterministic diagnostics `--format=agent-json` / MCP (`xr.diagnostic.v1`) with search-path fallback detection (`stats::df`, `package:datasets::iris`), and auto-applicable patches safe under multibyte UTF-8, tabs, and comments.
+2. **Scientists and R package developers:** Full backward compatibility (every valid `.R` script is a valid `.xr` script), preservation of R's 4 ergonomic jewels (`|>`, `df$col`, `Formula`, `Scoped` data-masking), type erasure toward CRAN (`xr build --cran`), and a deterministic package manager with textual `xr.lock` and verifiable CAS.
+3. **Humans learning R:** Deterministic pedagogical channel `xr explain <CODE>` and `--explain`, **zero LLMs at runtime**, interpolating exclusively verified facts from `DiagnosticIR` into audited templates.
+
+### Explicit `v0.1` Non-Goals (Scope Creep Control)
+- **NO** reimplementation in `v0.1` of GNU R's ~700 C/Fortran statistical primitives or a custom Cranelift JIT.
+- **NO** distribution, linking, or `dlopen` of `libR.so` inside the `xr` binary (`ADR-003`).
+- **NO** Arrow *zero-copy* optimizations promised in `v0.1` (deferred to `v0.2` with explicit guard `null_count == 0 && min != i32::MIN` and per-`SEXPTYPE` matrix).
+- **NO** `warnPartialMatchDollar = TRUE` enabled by default on legacy code, nor default pruning of formula `.Environment`.
+- **NO** dependency on massive dynamic harvesting on `kuhpc` or on `reumanlab-alpha` to deliver the `v0.1` core.
+
+---
+
+## 2. `.xr` EBNF Grammar Specification and *Type Erasure* Contract
+
+Following empirical verification against GNU R 4.3.3 (`parse()`) and `refs/air/crates/air_r_parser/src/lexer.rs`, the `.xr` grammar restricts annotations to verified slots and incorporates lexical guards against line breaks and separators:
 
 ```ebnf
-(* 1. Parámetros formales: ':' tras SYMBOL es error en gram.y:L559-565 *)
+(* 1. Formal parameters: ':' after SYMBOL is an error in gram.y:L559-565 *)
 TypedParam     := Ident ":" TypeExpr [ "=" ExprOrHelp ]
                 | "..." [ ":" TypeExpr ] ;
 
-(* 2. Función tipada: '{' obligatorio tras ': TypeExpr' como centinela LL(1) *)
+(* 2. Typed function: '{' mandatory after ': TypeExpr' as LL(1) sentinel *)
 TypedFunction  := ("function" | "\\") "(" ParamList? ")"
                   ( ":" TypeExpr Block | ExprOrAssign ) ;
 Block          := "{" ExprList? "}" ;
 
-(* 3. Variable de bucle for: ':' tras SYMBOL antes de 'in' es error en gram.y:L533 *)
+(* 3. For-loop variable: ':' after SYMBOL before 'in' is an error in gram.y:L533 *)
 TypedFor       := "for" "(" Ident ":" TypeExpr "in" Expr ")" Expr ;
 
-(* 4. Adscripción local explícita: '<:' sin '\n' no parentizados en TypeExpr *)
-(*    Solo '=' en contexto expr_or_assign_or_help (nunca en if/while/for o f(x=1)) *)
+(* 4. Explicit local ascription: '<:' without unparenthesized '\n' in TypeExpr *)
+(*    Only '=' in expr_or_assign_or_help context (never in if/while/for or f(x=1)) *)
 LocalTypedBind := Ident "<:" InlineTypeExpr ("<-" | "=") ExprOrAssign ;
 
-(* 5. Declaración nominal top-level: inicio de sentencia y !has_preceding_line_break() *)
+(* 5. Top-level nominal declaration: statement start and !has_preceding_line_break() *)
 TypeDecl       := "type" Ident TypeParams? "=" TypeExpr ";"? ;
 
-(* 6. Instanciación genérica: '::<' sin '\n' no parentizados dentro de '<...>' *)
+(* 6. Generic instantiation: '::<' without unparenthesized '\n' inside '<...>' *)
 TurbofishCall  := Expr "::" "<" InlineTypeArgList ">" "(" ArgList? ")" ;
 
-(* 7. Lenguaje de Tipos (modo léxico TypeExpr: divide '>=' y '..', prohíbe Expr) *)
+(* 7. Type Language (TypeExpr lexical mode: splits '>=' and '..', forbids Expr) *)
 TypeExpr       := PrimaryType Nullability? ;
 PrimaryType    := BaseType
                 | "DataFrame" "<" "{" FieldList? RowTail? "}" ">"
@@ -57,57 +57,57 @@ PrimaryType    := BaseType
                 | "Scoped" "<" TypeExpr "," TypeExpr ">"
                 | Ident TypeArgs? ;
 RowTail        := ".." Ident? ;
-Nullability    := "?"     (* NILSXP / NULL; exige !has_preceding_line_break() *)
-                | "!na" ; (* Sin NA/NaN por elemento; adyacente sin '\n' *)
+Nullability    := "?"     (* NILSXP / NULL; requires !has_preceding_line_break() *)
+                | "!na" ; (* No element-wise NA/NaN; adjacent without '\n' *)
 ```
 
-### Contrato Verificable de *Type Erasure* (`xr build --cran`)
-1. **Prohibición en `v0.1` de `\n` no parentizados** dentro de `<: TypeExpr` y `::<TypeArgList>` (evita que borrar `f::<\n T \n>(1)` produzca `f\n(1)` que R parsea en silencio como dos sentencias).
-2. **Consumo de `;` en `TypeDecl`:** Si `type X = T;` termina en `;`, el borrado incluye el `;` (evita `   ; x <- 1` inválido en `gram.y`).
-3. **Preservación de columnas y bytes:** En R todo whitespace horizontal es ASCII; el borrado sustituye cada codepoint UTF-8 eliminado por 1 espacio ASCII `' '` y **preserva `\t` y `\n` intactos** (o emite `#line` cuando colapse saltos), verificando con `Rscript -e "parse(...); getParseData()"` igualdad de conteo de sentencias y correspondencia de líneas/columnas.
+### Verifiable *Type Erasure* Contract (`xr build --cran`)
+1. **Prohibition in `v0.1` of unparenthesized `\n`** inside `<: TypeExpr` and `::<TypeArgList>` (prevents erasing `f::<\n T \n>(1)` into `f\n(1)`, which R silently parses as two statements).
+2. **Consumption of `;` in `TypeDecl`:** If `type X = T;` ends with `;`, erasure includes the `;` (prevents `   ; x <- 1`, which is invalid in `gram.y`).
+3. **Column and byte preservation:** In R all horizontal whitespace is ASCII; erasure replaces each removed UTF-8 codepoint with 1 ASCII space `' '` and **preserves `\t` and `\n` intact** (or emits `#line` when collapsing line breaks), verifying via `Rscript -e "parse(...); getParseData()"` identical statement counts and line/column correspondence.
 
 ---
 
-## 3. Arquitectura de Compilación en Dos Capas (`CST -> HIR Arena`)
+## 3. Two-Layer Compilation Architecture (`CST -> HIR Arena`)
 
-1. **Capa 1 — Lossless CST (`xr-syntax` vendoreando `air_r_syntax`/`air_r_parser`):** Extiende el enum cerrado `RSyntaxKind` con nodos `XR_*` manteniendo un único `RSyntaxNode = SyntaxNode<RLanguage>` lossless para `xr fmt`, fixes trivia-safe y *type erasure*.
-2. **Capa 2 — Arena HIR (`xr-hir` sobre `bumpalo`):** Lowering lineal $O(N)$ a índices compactos `u32` (`NodeId`, `TypeId`, `RowVarId`) para inferencia y chequeo rápido.
-
----
-
-## 4. Sistema de Tipos Graduales y las 4 Joyas Ergonómicas de R
-
-El dominio de tipos separa cuatro ejes independientes: **presencia de valor** (`T` vs `T?` unión con `NULL`), **ausencia de `NA`/`NaN` por elemento** (`T!na` como refinamiento perdido ante overflow `integer.max + 1L`, indexación fuera de rango o `0/0`), **cardinalidad** (incluyendo `length == 0`) y **omisión de argumento** (`missing()`). El modelo de `v0.1` se declara explícitamente **tipado gradual *sound-modulo-dynamic*** (toda frontera `dynamic` pierde refinamientos salvo prueba).
-
-1. **Joya 1 — Pipe nativo `|>` con `_`:** Soporta placeholder `_` en argumentos nombrados y cadenas de extractores (`x |> _$a[[1]]`), rechazando múltiples `_` o anidamiento (`x |> f(g(_))`), con resolución en 2 fases para `lm(formula, data = _)` y sin introducir temporales que fuercen promesas.
-2. **Joya 2 — `df$col` estático con lógica trivalente en `DataFrame<{ col: T, ..R }>`:** `RowSchema` distingue **presencia demostrada (`Present(T)`)**, **ausencia demostrada (`Absent`)** y **presencia desconocida (`UnknownInOpenRow`)**. Solo las filas cerradas emiten error duro `XR0201` por columna ausente; las filas abiertas preservan columnas no tocadas (`..R`, con exclusión de etiquetas) y degradan a `dynamic` ante despacho S3/S4 desconocido o efectos por referencia. En runtime `v0.1` se conserva la semántica de R intacta (`warnPartialMatchDollar` solo bajo flag opt-in `--strict-runtime`).
-3. **Joya 3 — `Formula<Response, Terms, in D>` *(diferida a `v0.2`)*:** En `v0.1` no se poda `.Environment` automáticamente (para no romper bindings mutables, promesas ni active bindings); en `v0.2` se diagnosticarán capturas pesadas y la poda hacia `slim-env` será una operación explícita de *snapshot* documentada.
-4. **Joya 4 — `Scoped<T, D>` y `PROMSXP` *(generalización diferida a `v0.2`)*:** En `v0.1` las funciones de R conservan intactos `PROMSXP`, `missing()`, `...` (`DOTSXP`) y sus estados (`no forzada`, `en evaluación`, `interrumpida`, `evaluada`). El soporte de data-masking en `v0.1` se limita a ~25 stubs explícitos Tier-0 sin transformar el runtime.
+1. **Layer 1 — Lossless CST (`xr-syntax` vendoring `air_r_syntax`/`air_r_parser`):** Extends the closed `RSyntaxKind` enum with `XR_*` nodes while maintaining a single lossless `RSyntaxNode = SyntaxNode<RLanguage>` for `xr fmt`, trivia-safe fixes, and *type erasure*.
+2. **Layer 2 — Arena HIR (`xr-hir` over `bumpalo`):** Linear $O(N)$ lowering to compact `u32` indices (`NodeId`, `TypeId`, `RowVarId`) for fast inference and checking.
 
 ---
 
-## 5. Esquema `DiagnosticIR` (`xr.diagnostic.v1`) y Canal Dual
+## 4. Gradual Type System and R's 4 Ergonomic Jewels
 
-- **JSON Schema congelado (`docs/schemas/xr.diagnostic.v1.json` en Commit 0):**
+The type domain separates four independent axes: **value presence** (`T` vs `T?` union with `NULL`), **element-wise absence of `NA`/`NaN`** (`T!na` as a refinement lost on `integer.max + 1L` overflow, out-of-bounds indexing, or `0/0`), **cardinality** (including `length == 0`), and **argument omission** (`missing()`). The `v0.1` model is explicitly declared **gradual typing *sound-modulo-dynamic*** (every `dynamic` boundary loses refinements unless proven).
+
+1. **Jewel 1 — Native pipe `|>` with `_`:** Supports the `_` placeholder in named arguments and extractor chains (`x |> _$a[[1]]`), rejecting multiple `_` or nesting (`x |> f(g(_))`), with 2-phase resolution for `lm(formula, data = _)` and without introducing temporaries that force promises.
+2. **Jewel 2 — Static `df$col` with trivalent logic in `DataFrame<{ col: T, ..R }>`:** `RowSchema` distinguishes **proven presence (`Present(T)`)**, **proven absence (`Absent`)**, and **unknown presence (`UnknownInOpenRow`)**. Only closed rows emit hard error `XR0201` for a missing column; open rows preserve untouched columns (`..R`, with label exclusion) and degrade to `dynamic` on unknown S3/S4 dispatch or by-reference effects. In the `v0.1` runtime, R semantics remain intact (`warnPartialMatchDollar` only under opt-in `--strict-runtime`).
+3. **Jewel 3 — `Formula<Response, Terms, in D>` *(deferred to `v0.2`)*:** In `v0.1`, `.Environment` is not pruned automatically (to avoid breaking mutable bindings, promises, or active bindings); in `v0.2`, heavy captures will be diagnosed and pruning to `slim-env` will be an explicit, documented *snapshot* operation.
+4. **Jewel 4 — `Scoped<T, D>` and `PROMSXP` *(generalization deferred to `v0.2`)*:** In `v0.1`, R functions preserve `PROMSXP`, `missing()`, `...` (`DOTSXP`), and their states (`unforced`, `evaluating`, `interrupted`, `evaluated`) intact. Data-masking support in `v0.1` is limited to ~25 explicit Tier-0 stubs without transforming the runtime.
+
+---
+
+## 5. `DiagnosticIR` Schema (`xr.diagnostic.v1`) and Dual Channel
+
+- **Frozen JSON Schema (`docs/schemas/xr.diagnostic.v1.json` at Commit 0):**
   - `schema_version ("xr.diagnostic.v1")`, `code`, `severity`, `phase`, `document_version`.
-  - `primary_span` y `labels` con rangos semiabiertos `[start, end)`, bytes UTF-8, `line/col` **1-based** para CLI/srcref y **0-based UTF-16** para MCP/LSP.
-  - `facts: DiagnosticFacts` (enum algebraico tipado con `SymbolKind`, `ResolutionMode` y `Certainty`: `ProvenClosedProfile | PossibleDynamicSearchPath`).
-  - `fixes: Vec<CandidateFix>` con `applicability` (`MachineApplicable | MaybeIncorrect | HasPlaceholders`), exigiendo prueba de no-solapamiento, preservación de comentarios/trivia, re-parseo limpio y desaparición del diagnóstico objetivo. **Nunca** se emite `MachineApplicable` cuando el search path es incierto.
-- **Manifiesto base completo:** Generado en R desde **entornos adjuntos + namespace exports** de los 7 paquetes base (~2,778 entradas adjuntas, capturando los 104 objetos `LazyData` de `package:datasets` como `iris` y `mtcars` etiquetados con su `SymbolKind`).
-- **Canal Humano (`xr explain`):** Plantillas estáticas `&'static ExplainTemplate` verificadas con `insta`, cero LLMs en runtime.
+  - `primary_span` and `labels` with half-open ranges `[start, end)`, UTF-8 bytes, **1-based** `line/col` for CLI/srcref and **0-based UTF-16** for MCP/LSP.
+  - `facts: DiagnosticFacts` (typed algebraic enum with `SymbolKind`, `ResolutionMode`, and `Certainty`: `ProvenClosedProfile | PossibleDynamicSearchPath`).
+  - `fixes: Vec<CandidateFix>` with `applicability` (`MachineApplicable | MaybeIncorrect | HasPlaceholders`), requiring proof of non-overlap, comment/trivia preservation, clean re-parsing, and disappearance of the target diagnostic. `MachineApplicable` is **never** emitted when the search path is uncertain.
+- **Full base manifest:** Generated in R from **attached environments + namespace exports** of the 7 base packages (~2,778 attached entries, capturing the 104 `LazyData` objects from `package:datasets` such as `iris` and `mtcars` tagged with their `SymbolKind`).
+- **Human Channel (`xr explain`):** Static `&'static ExplainTemplate` templates verified with `insta`, zero LLMs at runtime.
 
 ---
 
-## 6. Ejecución (`xr-worker`), Memoria y `xr.lock`
+## 6. Execution (`xr-worker`), Memory, and `xr.lock`
 
-- **Ejecución `v0.1` (`xr-worker`):** Binario `xr` con **0% dependencia en `libr`/`libR`**. Para `xr run` / `xr test`, `xr-worker` en `v0.1` ejecuta un **intérprete `Rscript --vanilla` limpio por invocación** vía `oak_r_process` (garantizando aislamiento total de `.GlobalEnv`, `options()`, RNG y cero `longjmp` UB). La persistencia Zygote `fork()` CoW + barrera `C-unwind` y el layout Arrow (`null_count == 0 && min != i32::MIN`) quedan reservados para `v0.2` tras ADR de memoria y pruebas de sanitizers.
-- **Paquetes (`xr.toml` + `xr.lock`):** `xr.lock` es TOML canónico ordenado con **`sha256` obligatorio sobre el tarball fuente** para todos los orígenes y `d_xr_sha256`; el `abi_fingerprint` vive únicamente como llave del caché local (no en `xr.lock` compartido multi-OS). El CAS usa publicación atómica, permisos `0444`/`0555`, verificación `statx`/`tree_sha256` en `ext4` contra mutación accidental del mismo UID, y staging en `$TMPDIR` en HPC/BeeGFS.
+- **`v0.1` Execution (`xr-worker`):** `xr` binary with **0% dependency on `libr`/`libR`**. For `xr run` / `xr test`, `xr-worker` in `v0.1` runs a **clean `Rscript --vanilla` interpreter per invocation** via `oak_r_process` (guaranteeing full isolation of `.GlobalEnv`, `options()`, RNG, and zero `longjmp` UB). Zygote `fork()` CoW persistence + `C-unwind` barrier and the Arrow layout (`null_count == 0 && min != i32::MIN`) are reserved for `v0.2` following a memory ADR and sanitizer tests.
+- **Packages (`xr.toml` + `xr.lock`):** `xr.lock` is sorted canonical TOML with mandatory **`sha256` over the source tarball** for all origins and `d_xr_sha256`; `abi_fingerprint` lives only as a local cache key (not in shared cross-OS `xr.lock`). The CAS uses atomic publishing, `0444`/`0555` permissions, `statx`/`tree_sha256` verification on `ext4` against accidental same-UID mutation, and `$TMPDIR` staging on HPC/BeeGFS.
 
 ---
 
-## 7. Alcance Congelado del MVP (`v0.1`, 6 Semanas + Gate `Go/No-Go`)
+## 7. Frozen MVP Scope (`v0.1`, 6 Weeks + `Go/No-Go` Gate)
 
-- **Commit 0 / Sprint 1A (Secuencial en `reumanlab`):** `Cargo.toml` raíz, vendoring unificado de `air_r_syntax`/`air_r_parser` (`RSyntaxKind` + `XR_*`), prueba de intercambio real de `SyntaxNode`, `docs/schemas/xr.diagnostic.v1.json`, `cargo deny check bans` verde y `rustup` aprovisionado en `gamma` y `delta`.
-- **Sprint 1 (Sem 1–2):** `xr-syntax` + `xr fmt` + `xr build --cran` (proptest 1:1 en R 4.3.3) y `xr-diagnostic` (`agent-json` UTF-8/UTF-16 + `xr explain` con `insta`).
-- **Sprint 2 (Sem 3–4):** `xr-hir` (`bumpalo`) + `xr-types` (ejes `T?`/`T!na`/`missing`, `DataFrame<{..., ..R}>` trivalente, `|>`, `df$col`, manifiesto base completo, ~25 stubs Tier-0) + **Gate `Go/No-Go` de corte vertical y benchmark `hyperfine`**.
-- **Sprint 3 (Sem 5–6):** `xr-mcp`, `xr-pkg` (`xr.lock` + CAS `0444`), `xr-worker` `v0.1` (`Rscript --vanilla` limpio) y oráculo estático de parseo/erasure en `kuhpc` sobre muestra pre-espejada.
+- **Commit 0 / Sprint 1A (Sequential on `reumanlab`):** Root `Cargo.toml`, unified vendoring of `air_r_syntax`/`air_r_parser` (`RSyntaxKind` + `XR_*`), real `SyntaxNode` interchange test, `docs/schemas/xr.diagnostic.v1.json`, `cargo deny check bans` green, and `rustup` provisioned on `gamma` and `delta`.
+- **Sprint 1 (Wk 1–2):** `xr-syntax` + `xr fmt` + `xr build --cran` (1:1 `proptest` on R 4.3.3) and `xr-diagnostic` (`agent-json` UTF-8/UTF-16 + `xr explain` with `insta`).
+- **Sprint 2 (Wk 3–4):** `xr-hir` (`bumpalo`) + `xr-types` (`T?`/`T!na`/`missing` axes, trivalent `DataFrame<{..., ..R}>`, `|>`, `df$col`, full base manifest, ~25 Tier-0 stubs) + **Vertical-slice `Go/No-Go` Gate and `hyperfine` benchmark**.
+- **Sprint 3 (Wk 5–6):** `xr-mcp`, `xr-pkg` (`xr.lock` + `0444` CAS), `xr-worker` `v0.1` (clean `Rscript --vanilla`), and static parse/erasure oracle on `kuhpc` over a pre-mirrored sample.

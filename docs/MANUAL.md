@@ -1,90 +1,106 @@
-# Manual Completo de Programación en Extended R (`xr v0.5.0`)
+# Complete Extended R Programming Manual (`xr v0.6.0`)
 
-**Autor:** Angel Luis Robles Fernandez
+**Author:** Angel Luis Robles Fernandez
 
-Este manual documenta de extremo a extremo el lenguaje **`xr` (Extended R)**, su compilador estático `clean-room` (`0% libR` en el CLI), su sistema de tipos graduales, el diseño por contratos, los kernels numéricos `# @native` en `#![no_std]` Rust SIMD (`Kahan-SIMD8`), la elisión interprocedural `.xr_unchk_*` en clausuras de optimizadores, el puente bidireccional con R clásico / CRAN y el flujo agéntico con `xr mcp` y `--test-contracts`.
+This manual provides end-to-end documentation for the **`xr` (Extended R)** language, its `clean-room` static compiler (`0% libR` in the CLI), its gradual type system, design by contracts, `# @native` numeric kernels in `#![no_std]` Rust SIMD (`Kahan-SIMD8`), interprocedural `.xr_unchk_*` elision in optimizer closures, the bidirectional bridge with classic R / CRAN, and the agentic workflow with `xr mcp` and `--test-contracts`.
 
 ---
 
-## Capítulo 1. Instalación, Arquitectura Clean-Room (`ADR-003`) y CLI Unificado
+## Chapter 1. Installation, Clean-Room Architecture (`ADR-003`), and Unified CLI
 
-### 1.1 Principio de diseño (`ADR-003`)
-- El binario principal `xr` está escrito íntegramente en Rust con licencia MIT (sin enlazar `libR` GPL-2+).
-- Cuando se requiere ejecutar código R real (`xr run`, `xr repl`, `--test-contracts`), `xr` delega por IPC a un proceso separado (`xr-worker`) que aísla `libR` y las trampas `longjmp` / `SIGSEGV`.
-- Los archivos fuente `.xr` pueden compilarse a:
-  1. **Paquete CRAN nativo (`xr build --cran`)**: genera wrappers `.R`, un shim C (`src/xr_native_shim.c`) y kernels `#![no_std]` Rust (`src/rust/xr_native_kernels.rs`) con detección `cpuid` en tiempo de ejecución (`AVX2+FMA` -> `SSE2`/`NEON` -> fallback ISO C99), listo para `R CMD check --as-cran` con `0 NOTEs`.
-  2. **R estándar cero-residuo (`xr transpile --pure-r` / `xr build --pure-r`)**: borra todas las anotaciones de tipo, transforma `# @requires` en `stopifnot(...)` deduplicados y reescribe `.xr_unchk_<fn>` al nombre original `<fn>` (`codetools::checkUsage == 0`).
+### 1.1 Design Principle (`ADR-003`)
+- The main `xr` binary is written entirely in MIT-licensed Rust (without linking GPL-2+ `libR`).
+- When actual R code execution is required (`xr run`, `xr repl`, `--test-contracts`), `xr` delegates over IPC to a separate process (`xr-worker`) that isolates `libR` and `longjmp` / `SIGSEGV` traps.
 
-### 1.2 Compilación e instalación local
+#### 1.1.1 Why Out-of-Process IPC? Isolating `libR` Traps (`longjmp`, `SIGSEGV`, `SIGINT`, `PROMSXP`)
+Linking `libR` directly inside a Rust process breaks both `ADR-003` (MIT vs GPL-2+) and Rust's memory/stack invariants. `xr-worker` isolates four C runtime traps in a sanitized `Rscript --vanilla` child process (`Command::env_clear()`), communicating over hex-framed stdio IPC (`EVAL`, `INSPECT`, `SLICE`, `PROVENANCE`, `QUIT` -> `XR_OK` / `XR_ERR`):
+
+| Trap / Hazard | Why In-Process `libR` Fails | How `xr` Isolates It |
+| :--- | :--- | :--- |
+| **`longjmp` (`Rf_error`, `stop`, OOM)** | Non-local C `longjmp` across Rust frames skips `Drop` destructors and causes immediate Undefined Behavior | `xr-worker` catches errors inside R (`tryCatch` + `withCallingHandlers` + `srcref`) and emits `XR_ERR`; `# @native` CRAN kernels return `i32` (`-5`) so C99 calls `Rf_error` only after Rust returns |
+| **`SIGSEGV` / `SIGBUS` / `SIGABRT`** | A segfault in a third-party C/C++/Fortran `.so` crashes the host CLI, LSP, or MCP server | Terminates only the child `Rscript`; `roundtrip_eval` detects `EOF` and respawns a clean worker (`worker_generation + 1`) |
+| **`SIGINT` in tight loops** | Waiting on a session `Mutex` blocks cancellation of runaway numerical code | `WorkerControlHandle` sends `SIGINT` lock-free via `AtomicU32` PID; R's `interrupt` handler emits `XR_ERR` while keeping `.GlobalEnv` intact |
+| **`PROMSXP` lazy promises & active bindings** | Naive C inspection forces `delayedAssign` / `makeActiveBinding` side effects | `INSPECT` and `SLICE` guard `bindingIsActive` and `env_binding_are_lazy` / `.xr_safe_env$evaluated` before reading values |
+
+See the full deep-dive in [XR_WORKER_IPC_AND_LIBR_TRAPS.md](XR_WORKER_IPC_AND_LIBR_TRAPS.md).
+- `.xr` source files can be compiled into:
+  1. **Native CRAN package (`xr build --cran`)**: generates `.R` wrappers, a C shim (`src/xr_native_shim.c`), and `#![no_std]` Rust kernels (`src/rust/xr_native_kernels.rs`) with runtime `cpuid` dispatch (`AVX2+FMA` -> `SSE2`/`NEON` -> ISO C99 fallback), ready for `R CMD check --as-cran` with `0 NOTEs`.
+  2. **Zero-residue standard R (`xr transpile --pure-r` / `xr build --pure-r`)**: strips all type annotations, transforms `# @requires` into deduplicated `stopifnot(...)` calls, and rewrites `.xr_unchk_<fn>` back to the original `<fn>` name (`codetools::checkUsage == 0`).
+
+### 1.2 Local Build and Installation
 ```bash
 cargo build --release --locked -p xr-cli -p xr-worker
 cp target/release/xr target/release/xr-worker ~/.local/bin/
 xr --version
 ```
 
-### 1.3 Referencia de subcomandos CLI
-| Comando | Propósito |
+### 1.3 CLI Subcommand Reference
+| Command | Purpose |
 | :--- | :--- |
-| `xr check --fix --explain --test-contracts --deny-warnings archivo.xr` | Aplica fixes automáticos, formatea CST, verifica tipos/contratos y ejecuta fuzzing de fronteras |
-| `xr check archivo.xr --format agent-json` | Emite diagnósticos estructurados `xr.diagnostic.v1` + telemetría SIMD/elisión |
-| `xr fmt archivo.xr` / `xr lint archivo.xr --fix` | Formateo lossless CST y reglas estáticas de estilo/seguridad |
-| `xr run --daemon script.xr` | Verifica estáticamente y ejecuta en el daemon caliente `xr-worker` |
-| `xr transpile --pure-r archivo.xr` | Dona `.xr` a R estándar sin dependencias ni residuos |
-| `xr build --cran pkg/` / `xr build --pure-r pkg/` | Construye paquete R instalable para CRAN o donación pure-R |
-| `xr explain XR0105` | Explicación offline determinista de cualquier código diagnóstico |
-| `xr mcp` / `xr lsp` / `xr repl` | Servidores stdio MCP (12 herramientas), LSP y REPL interactivo |
+| `xr check --fix --explain --test-contracts --deny-warnings archivo.xr` | Applies automatic fixes, formats CST, checks types/contracts, and runs boundary fuzzing (also supports `.xrmd`, `.Rmd`, `.qmd`) |
+| `xr doc rd [pkg_dir]` / `xr doc render archivo.xrmd` | Generates `man/*.Rd` for CRAN or renders executable Markdown with vector SVG plots |
+| `xr site build [dir] --out site` | Builds a `pkgdown`-style static website (`xr` ↔ `Pure R`, KaTeX, `search.json`, `llms.txt`) |
+| `xr site init-pages [dir] --enable` | Scaffolds `.github/workflows/pages.yml` and enables GitHub Pages (`workflow` mode) |
+| `xr site deploy [dir] --branch gh-pages` | Builds and pushes the static site to an orphan `gh-pages` branch via a temporary worktree |
+| `xr check archivo.xr --format agent-json` | Emits structured `xr.diagnostic.v1` diagnostics + SIMD/elision telemetry |
+| `xr fmt archivo.xr` / `xr lint archivo.xr --fix` | Lossless CST formatting and static style/safety rules |
+| `xr run --daemon script.xr` | Statically checks and executes on the warm `xr-worker` daemon |
+| `xr transpile --pure-r archivo.xr` | Donates `.xr` to standard R with zero dependencies or residue |
+| `xr build --cran pkg/` / `xr build --pure-r pkg/` | Builds an installable R package for CRAN or pure-R donation |
+| `xr explain XR0105` | Deterministic offline explanation of any diagnostic code |
+| `xr mcp` / `xr lsp` / `xr repl` | Stdio MCP server (12 tools), LSP, and interactive REPL |
 
 ---
 
-## Capítulo 2. Sistema de Tipos Graduales y Retícula 3-Valuada (`AnyNa`, `NoNa`, `Finite`)
+## Chapter 2. Gradual Type System and 3-Valued Lattice (`AnyNa`, `NoNa`, `Finite`)
 
-### 2.1 Sintaxis exacta de firmas y bindings locales
-- **Parámetros y retorno de función** usan siempre **`:`** (nunca `<:` ni `->`):
+### 2.1 Exact Syntax for Signatures and Local Bindings
+- **Function parameters and return types** always use **`:`** (never `<:` or `->`):
   ```r
   rescale_vec <- function(x: Numeric!finite, scale: Numeric!finite = 1.0): Numeric {
     x * scale
   }
   ```
-- **Bindings locales** (opcionales) usan **`<:`**:
+- **Local bindings** (optional) use **`<:`**:
   ```r
   n <: Integer!na <- length(x)
   ok <: Logical!na <- n > 0L
   ```
-- **Alias de tipo**:
+- **Type aliases**:
   ```r
   type ProbVec = Numeric!finite
   ```
 
-### 2.2 Tipos base y contenedores
-| Tipo `xr` | Semántica en R y frontera C-ABI |
+### 2.2 Base Types and Containers
+| `xr` Type | R Semantics and C-ABI Boundary |
 | :--- | :--- |
-| `Numeric` | Vector/escalar `double` (`REALSXP` o `INTSXP` promocionado; rechaza `logical` en `@native`) |
-| `Integer` | Entero estricto (`is.integer(x)` en frontera; usar literales `0L`, `1L`, `2L`) |
-| `Logical` | Booleano estricto (`is.logical(x)`); usar `Logical!na` en condiciones `if (...)` |
-| `Character` | Vector de cadenas (`character`) |
-| `Matrix<T>` | Matriz 2D column-major (`is.matrix(M)`, `nrow(M)`, `ncol(M)`, `M[i, j]`) |
-| `DataFrame<{ col: T, ..R }>` | DataFrame polimórfico por filas (ver Capítulo 3) |
-| `Function` | Clausura o función R (`is.function(fn)`) |
-| `List` | Lista nombrada R (`list(...)`) |
-| `T?` | Tipo anulable (`NULL` o `T`) |
+| `Numeric` | `double` vector/scalar (`REALSXP` or promoted `INTSXP`; rejects `logical` in `@native`) |
+| `Integer` | Strict integer (`is.integer(x)` at boundary; use `0L`, `1L`, `2L` literals) |
+| `Logical` | Strict boolean (`is.logical(x)`); use `Logical!na` in `if (...)` conditions |
+| `Character` | Character vector (`character`) |
+| `Matrix<T>` | Column-major 2D matrix (`is.matrix(M)`, `nrow(M)`, `ncol(M)`, `M[i, j]`) |
+| `DataFrame<{ col: T, ..R }>` | Row-polymorphic DataFrame (see Chapter 3) |
+| `Function` | R closure or function (`is.function(fn)`) |
+| `List` | Named R list (`list(...)`) |
+| `T?` | Nullable type (`NULL` or `T`) |
 
-### 2.3 Retícula de refinamientos IEEE-754 (`!na` y `!finite`)
-- `!na`: garantiza ausencia de `NA` y `NaN` (`!anyNA(x)`).
-- `!finite`: garantiza `!na` y ausencia de `Inf` / `-Inf` (`all(is.finite(x))`).
-- **Ensanchamiento en sumas (`XR0105`):** en aritmética IEEE-754, `Finite + Finite` puede desbordar a `Inf`, por lo que `xr-types` ensancha el resultado de una suma de `Finite` a `Numeric` (`NoNa`). Por eso las funciones de reducción devuelven `: Numeric` (no `: Numeric!finite`).
-- **Refinamiento por flujo:** un `if (all(is.finite(x))) { ... }` o `stopifnot(all(is.finite(x)))` promueve automáticamente el tipo de `x` dentro de la rama o del resto del bloque.
+### 2.3 IEEE-754 Refinement Lattice (`!na` and `!finite`)
+- `!na`: guarantees absence of `NA` and `NaN` (`!anyNA(x)`).
+- `!finite`: guarantees `!na` and absence of `Inf` / `-Inf` (`all(is.finite(x))`).
+- **Widening in sums (`XR0105`):** in IEEE-754 arithmetic, `Finite + Finite` can overflow to `Inf`, so `xr-types` widens the result of summing `Finite` values to `Numeric` (`NoNa`). Therefore, reduction functions return `: Numeric` (not `: Numeric!finite`).
+- **Flow-sensitive refinement:** an `if (all(is.finite(x))) { ... }` or `stopifnot(all(is.finite(x)))` automatically promotes the type of `x` within the branch or the remainder of the block.
 
 ---
 
-## Capítulo 3. DataFrames Polimórficos por Filas y las 4 Joyas de R
+## Chapter 3. Row-Polymorphic DataFrames and the 4 Gems of R
 
-`xr` preserva la ergonomía idiomática de R mientras elimina sus trampas silenciosas:
+`xr` preserves R's idiomatic ergonomics while eliminating its silent traps:
 
-1. **Pipes nativos (`|>` con `_`):** totalmente soportados y tipados de extremo a extremo.
-2. **DataFrames abiertos (`DataFrame<{ ..., ..R }>`):**
-   - `..R` indica polimorfismo por filas: acepta columnas adicionales sin romper el contrato.
-   - En `--pure-r` y `--cran`, `xr` sintetiza automáticamente `is.data.frame(df)` y `all(c("col1", "col2") %in% names(df))`.
-   - **Regla anti-partial-matching:** dentro del cuerpo, usa `df[["lat", exact = TRUE]]` (y verifica `sum(names(df) == "lat") == 1L` cuando requieras unicidad exacta) en lugar de `df$lat`, evitando que una columna `latitude` satisfaga silenciosamente a `lat`.
+1. **Native pipes (`|>` with `_`):** fully supported and typed end-to-end.
+2. **Open DataFrames (`DataFrame<{ ..., ..R }>`):**
+   - `..R` denotes row polymorphism: extra columns are accepted without breaking the contract.
+   - Under `--pure-r` and `--cran`, `xr` automatically synthesizes `is.data.frame(df)` and `all(c("col1", "col2") %in% names(df))`.
+   - **Anti-partial-matching rule:** inside the body, use `df[["lat", exact = TRUE]]` (and check `sum(names(df) == "lat") == 1L` when exact uniqueness is required) instead of `df$lat`, preventing a `latitude` column from silently matching `lat`.
    ```r
    # @requires sum(names(records) == "lat") == 1L, sum(names(records) == "suitability") == 1L
    # @requires all(is.finite(records[["lat", exact = TRUE]])), all(records[["lat", exact = TRUE]] >= -90.0), all(records[["lat", exact = TRUE]] <= 90.0)
@@ -98,40 +114,40 @@ xr --version
      mean(records[["suitability", exact = TRUE]])
    }
    ```
-3. **Fórmulas tipadas (`Formula<y ~ x1 + x2, in D>`):** validan que las variables de respuesta y predictores existan en el esquema `D` del `DataFrame`.
-4. **Expresiones con data-masking (`Scoped<T, D>`):** preservan la semántica `PROMSXP` en tiempo de ejecución.
+3. **Typed formulas (`Formula<y ~ x1 + x2, in D>`):** validate that response and predictor variables exist in the `DataFrame` schema `D`.
+4. **Data-masking expressions (`Scoped<T, D>`):** preserve runtime `PROMSXP` semantics.
 
 ---
 
-## Capítulo 4. Diseño por Contratos (`# @requires`, `# @ensures`, `SoftPre`)
+## Chapter 4. Design by Contracts (`# @requires`, `# @ensures`, `SoftPre`)
 
-### 4.1 Átomos de contrato reconocidos estáticamente
-El parser de contratos (`xr-hir::lower_contracts`) reconoce tanto directivas `# @requires ...` / `# @ensures ...` como `stopifnot(...)` al inicio de la función (`SoftPre`):
+### 4.1 Statically Recognized Contract Atoms
+The contract parser (`xr-hir::lower_contracts`) recognizes both `# @requires ...` / `# @ensures ...` directives and leading `stopifnot(...)` statements (`SoftPre`):
 
-| Expresión en `# @requires` | Átomo IR (`ContractAtom`) | Dónde se ejecuta en `@native` |
+| Expression in `# @requires` | IR Atom (`ContractAtom`) | Where Executed in `@native` |
 | :--- | :--- | :--- |
-| `is.numeric(x)`, `is.integer(idx)`, `!is.object(x)` | `IsNumeric`, `IsInteger`, `NotObject` | Shim C (`xr_is_fast_*_sexp`) + `.xr_fallback_*` |
-| `is.null(dim(x))` | `NoDim(x)` | Guarda C $O(1)$ (`Rf_getAttrib(s_x, R_DimSymbol)`) |
-| `length(x) == length(y)` | `LenEq(x, y)` | Guarda C $O(1)$ (`XLENGTH`) + `DimUf` |
-| `length(theta) == 3L` | `LenEqConst(theta, 3)` | Guarda C $O(1)$ (`XLENGTH != 3`) |
-| `length(lut) >= 1L` | `LenGe(lut, 1)` | Guarda C $O(1)$ (`XLENGTH < 1`) |
-| `nrow(Q) >= 1L`, `ncol(Q) == 16L` | `MatDimGe`, `MatDimEqConst` | Guarda C $O(1)$ (`Rf_nrows` / `Rf_ncols`) |
-| `length(y) == nrow(Q)` | `LenEqMatDim` | Guarda C $O(1)$ (`XLENGTH(s_y) != Rf_nrows(s_Q)`) |
-| `sigma > 0.0`, `tbase < tupper` | `ScalarCmp`, `ScalarVarCmp` | Guarda C $O(1)$ (`xr_as_scalar_real`) |
-| `all(w >= 0.0)`, `all(tmin <= tmax)` | `ElemScalarCmp`, `ElemVecCmp` | Prescan SIMD / Rust (retorna `-5` -> `Rf_error`) |
-| `all(idx >= 1L & idx <= length(lut))` | `ElemRange` | Gather acotado con bandera `__xr_oob` (`-4`) |
-| `all(is.finite(x))`, `!anyNA(x)` | `AllFinite`, `NoNa` | Fusionado en epílogo SIMD (`__bad` -> `-3`) |
+| `is.numeric(x)`, `is.integer(idx)`, `!is.object(x)` | `IsNumeric`, `IsInteger`, `NotObject` | C shim (`xr_is_fast_*_sexp`) + `.xr_fallback_*` |
+| `is.null(dim(x))` | `NoDim(x)` | $O(1)$ C guard (`Rf_getAttrib(s_x, R_DimSymbol)`) |
+| `length(x) == length(y)` | `LenEq(x, y)` | $O(1)$ C guard (`XLENGTH`) + `DimUf` |
+| `length(theta) == 3L` | `LenEqConst(theta, 3)` | $O(1)$ C guard (`XLENGTH != 3`) |
+| `length(lut) >= 1L` | `LenGe(lut, 1)` | $O(1)$ C guard (`XLENGTH < 1`) |
+| `nrow(Q) >= 1L`, `ncol(Q) == 16L` | `MatDimGe`, `MatDimEqConst` | $O(1)$ C guard (`Rf_nrows` / `Rf_ncols`) |
+| `length(y) == nrow(Q)` | `LenEqMatDim` | $O(1)$ C guard (`XLENGTH(s_y) != Rf_nrows(s_Q)`) |
+| `sigma > 0.0`, `tbase < tupper` | `ScalarCmp`, `ScalarVarCmp` | $O(1)$ C guard (`xr_as_scalar_real`) |
+| `all(w >= 0.0)`, `all(tmin <= tmax)` | `ElemScalarCmp`, `ElemVecCmp` | SIMD / Rust prescan (returns `-5` -> `Rf_error`) |
+| `all(idx >= 1L & idx <= length(lut))` | `ElemRange` | Bounded gather with `__xr_oob` flag (`-4`) |
+| `all(is.finite(x))`, `!anyNA(x)` | `AllFinite`, `NoNa` | Fused into SIMD epilogue (`__bad` -> `-3`) |
 
-### 4.2 Síntesis automática y deduplicada en `--pure-r` y `--cran`
-- Todo `# @requires ...` y todo refinamiento `!finite` / `!na` / `Integer` / `Logical` / `Matrix` / `DataFrame` / `Function` se sintetiza automáticamente en `stopifnot(...)` al transpilar a R puro o a fallback CRAN, evitando cláusulas duplicadas.
-- Cláusulas R arbitrarias que no tengan un átomo nativo (por ejemplo `all(abs(diff(sort(u))) == 1L)`) se conservan como `residual_requires_clauses` y se verifican en R antes de llamar a C.
+### 4.2 Automatic Deduplicated Synthesis in `--pure-r` and `--cran`
+- Every `# @requires ...` and every `!finite` / `!na` / `Integer` / `Logical` / `Matrix` / `DataFrame` / `Function` refinement is automatically synthesized into `stopifnot(...)` when transpiling to pure R or a CRAN fallback, avoiding duplicate clauses.
+- Arbitrary R clauses without a native atom (for example `all(abs(diff(sort(u))) == 1L)`) are preserved as `residual_requires_clauses` and checked in R before calling into C.
 
 ---
 
-## Capítulo 5. Kernels Científicos `# @native` (`#![no_std]` Rust SIMD + C99)
+## Chapter 5. `# @native` Scientific Kernels (`#![no_std]` Rust SIMD + C99)
 
-### 5.1 Patrón de una sola función (cero boilerplate)
-Desde `xr v0.5.0`, **no necesitas dividir una función en `_kernel` + wrapper R** si `# @requires` expresa las precondiciones. El compilador genera el shim C, el kernel Rust `#![no_std]` con `AVX2+FMA` y el fallback vectorizado en R automáticamente:
+### 5.1 Single-Function Pattern (Zero Boilerplate)
+Starting in `xr v0.5.0`, **you do not need to split a function into `_kernel` + R wrapper** when `# @requires` expresses the preconditions. The compiler automatically generates the C shim, the `#![no_std]` Rust kernel with `AVX2+FMA`, and the vectorized R fallback:
 
 ```r
 # @native
@@ -156,14 +172,14 @@ asymmetric_suitability <- function(
   out
 }
 ```
-> **Regla de vectores vacíos:** si `numeric(0L)` o `integer(0L)` son entradas válidas (devolviendo `numeric(0L)` o `0.0`), **no** escribas `length(x) >= 1L` en `# @requires`. El kernel `# @native` procesa `out_len == 0` limpiamente mientras sigue validando los demás parámetros (como `sigma > 0.0` o la finitud de `lut`).
+> **Empty-vector rule:** if `numeric(0L)` or `integer(0L)` are valid inputs (returning `numeric(0L)` or `0.0`), do **not** write `length(x) >= 1L` in `# @requires`. The `# @native` kernel handles `out_len == 0` cleanly while still validating the remaining parameters (such as `sigma > 0.0` or finiteness of `lut`).
 
-### 5.2 Modos de punto flotante (`# @fp`)
-- **Por defecto (`Kahan-SIMD8`):** suma compensada TwoSum de 8 carriles independientes (`[0..8]`) en `AVX2+FMA`, inmune a cancelación catastrófica (p. ej. offsets `±1e12` en verosimilitudes).
-- `# @fp fast` (`FastSimd16`): 16 acumuladores sin compensación TwoSum cuando el usuario pide máxima velocidad sin cancelación extrema.
-- `# @fp strict`: reducción secuencial estricta de 1 solo acumulador en orden exacto de índice.
+### 5.2 Floating-Point Modes (`# @fp`)
+- **Default (`Kahan-SIMD8`):** 8-lane independent TwoSum compensated summation (`[0..8]`) in `AVX2+FMA`, immune to catastrophic cancellation (e.g., `±1e12` offsets in log-likelihoods).
+- `# @fp fast` (`FastSimd16`): 16 accumulators without TwoSum compensation when maximum speed is requested without extreme cancellation.
+- `# @fp strict`: strict sequential single-accumulator reduction in exact index order.
 
-### 5.3 Gather 1-based acotado (`Integer!na`)
+### 5.3 Bounded 1-Based Gather (`Integer!na`)
 ```r
 # @native
 # @requires is.null(dim(lut)), is.null(dim(cell_idx)), is.null(dim(scale))
@@ -183,8 +199,8 @@ project_suitability_grid <- function(
 }
 ```
 
-### 5.4 Matrices 2D zero-copy, reducciones de 2 pasadas y tuplas `(val, grad)`
-`xr v0.5.0` permite escribir modelos científicos completos con matrices `Q: Matrix<Numeric!finite>` (`Q[i, j]` column-major), bucles secuenciales de 2 pasadas (como `logsumexp` estable) y retorno múltiple en stack `c(nll, g0, g1, g2)` (hasta 64 elementos) con compensación Kahan TwoSum automática en cada acumulador:
+### 5.4 Zero-Copy 2D Matrices, 2-Pass Reductions, and `(val, grad)` Tuples
+`xr v0.5.0` supports full scientific models with `Q: Matrix<Numeric!finite>` (`Q[i, j]` column-major), 2-pass sequential loops (such as stable `logsumexp`), and stack-allocated multi-value returns `c(nll, g0, g1, g2)` (up to 64 elements) with automatic Kahan TwoSum compensation on every accumulator:
 
 ```r
 # @native
@@ -239,14 +255,14 @@ quadrature_niche_val_grad <- function(
   c(nll, g0, g1, g2)
 }
 ```
-- **Intrínsecos `libm` disponibles en `# @native`:** `exp`, `expm1`, `log`, `log1p`, `lgamma`, `sqrt`, `abs`, `sin`, `cos`, `tanh`, `atan2`, `hypot`, `max`/`pmax` (2 args), `min`/`pmin` (2 args), `is.finite`, `is.na`, `is.nan`.
-- **Qué prohíbe `XR0405` dentro de `# @native`:** `ifelse(...)` (usa `if (c) a else b`), múltiples buffers locales scratch (`tmp <- numeric(n); out <- numeric(n)`), lectura de arreglos locales, scatter aleatorio (`counts[idx[i]] <- ...`), `<<-`, `eval()`, `$`, `pkg::sym`, clausuras anidadas y `...`.
+- **Available `libm` intrinsics inside `# @native`:** `exp`, `expm1`, `log`, `log1p`, `lgamma`, `sqrt`, `abs`, `sin`, `cos`, `tanh`, `atan2`, `hypot`, `max`/`pmax` (2 args), `min`/`pmin` (2 args), `is.finite`, `is.na`, `is.nan`.
+- **What `XR0405` forbids inside `# @native`:** `ifelse(...)` (use `if (c) a else b`), multiple local scratch buffers (`tmp <- numeric(n); out <- numeric(n)`), reading from local arrays, random scatter (`counts[idx[i]] <- ...`), `<<-`, `eval()`, `$`, `pkg::sym`, nested closures, and `...`.
 
 ---
 
-## Capítulo 6. Elisión Interprocedural `.xr_unchk_*` en Tuberías y Clausuras
+## Chapter 6. Interprocedural `.xr_unchk_*` Elision in Pipelines and Closures
 
-Cuando una función externa ya demostró los invariantes de los datos (`!finite`, `all(y >= 0.0)`, `all(w > 0.0)`, longitudes) y llama a un kernel `# @native` —ya sea directamente en una tubería o **dentro de una clausura** pasada a un optimizador (`Nelder-Mead`, `L-BFGS`, `ucminf`)—, `xr` reescribe automáticamente la llamada interna a `.xr_unchk_<kernel>(...)`:
+When an outer function has already proven the data invariants (`!finite`, `all(y >= 0.0)`, `all(w > 0.0)`, lengths) and calls a `# @native` kernel —either directly in a pipeline or **inside a closure** passed to an optimizer (`Nelder-Mead`, `L-BFGS`, `ucminf`)—, `xr` automatically rewrites the inner call to `.xr_unchk_<kernel>(...)`:
 
 ```r
 # @requires is.numeric(x), !is.object(x), is.null(dim(x)), length(x) >= 1L
@@ -270,71 +286,71 @@ fit_asymmetric_niche <- function(
   )
 }
 ```
-- **Seguridad garantizada:** `closure_elision.rs` invalida los hechos si cualquier variable capturada es mutada (`x[i] <- ...` o `x <- ...` dentro de la clausura). Para parámetros pequeños de longitud constante (`theta` con `length(theta) == 3L`), el shim C conserva la validación $O(1)$ incluso en `_unchk`, eliminando únicamente los recorridos $O(N)$ / $O(N \cdot K)$ sobre `x`, `y`, `w` o `Q` en cada evaluación del optimizador.
+- **Guaranteed soundness:** `closure_elision.rs` invalidates facts if any captured variable is mutated (`x[i] <- ...` or `x <- ...` inside the closure). For small constant-length parameters (`theta` with `length(theta) == 3L`), the C shim retains $O(1)$ validation even in `_unchk`, eliminating only the $O(N)$ / $O(N \cdot K)$ scans over `x`, `y`, `w`, or `Q` on every optimizer evaluation.
 
 ---
 
-## Capítulo 7. Puente Bidireccional con R Clásico y Paquetes CRAN (`--cran`, `--pure-r`)
+## Chapter 7. Bidirectional Bridge with Classic R and CRAN Packages (`--cran`, `--pure-r`)
 
-1. **Adopción gradual en R clásico (`D2-B`):** cualquier archivo `.R` existente en un paquete puede incorporar comentarios `# @native`, `# @requires ...` y `# @ensures ...` sin cambiar la extensión ni romper herramientas R estándar.
-2. **Donación cero-residuo (`--pure-r`):**
+1. **Gradual adoption in classic R (`D2-B`):** any existing `.R` file in a package can adopt `# @native`, `# @requires ...`, and `# @ensures ...` comments without changing its file extension or breaking standard R tooling.
+2. **Zero-residue donation (`--pure-r`):**
    ```bash
    xr transpile --pure-r solution.xr --out solution.R
    xr build --pure-r mi_paquete --out mi_paquete_pure_r
    ```
-   Produce R estándar limpio que pasa `codetools::checkUsage` con 0 advertencias.
-3. **Empaquetado CRAN (`--cran`):**
+   Produces clean standard R that passes `codetools::checkUsage` with 0 warnings.
+3. **CRAN packaging (`--cran`):**
    ```bash
    xr build --cran mi_paquete --out mi_paquete_cran
    R CMD build mi_paquete_cran
    R CMD check --as-cran mi_paquete_0.1.0.tar.gz
    ```
-   Incluye `Makevars` y `Makevars.win` con detección automática de `rustc` y fallback ISO C99.
-4. **Stubs `S2_AUTO_GATED` (`inst/stubs/<pkg>.d.xr`):** `xr_verify_s2_stubs` verifica paridad SHA-256 entre los contratos públicos de `R/` y el archivo `.d.xr` distribuido en `inst/stubs/`.
+   Includes `Makevars` and `Makevars.win` with automatic `rustc` detection and ISO C99 fallback.
+4. **`S2_AUTO_GATED` stubs (`inst/stubs/<pkg>.d.xr`):** `xr_verify_s2_stubs` verifies SHA-256 parity between public contracts in `R/` and the `.d.xr` file shipped in `inst/stubs/`.
 
 ---
 
-## Capítulo 8. Gestor de Paquetes `XRAN` y Almacén `CAS`
+## Chapter 8. `XRAN` Package Manager and `CAS` Store
 
 ```bash
 xr init mi_proyecto
 xr add ucminfrust.xr
-xr lock                  # Genera xr.lock canónico con SHA-256 y firmas Ed25519
-xr sync --compile-r-lib  # Materializa .xr/library/ desde CAS 0444
+xr lock                  # Generates canonical xr.lock with SHA-256 and Ed25519 signatures
+xr sync --compile-r-lib  # Materializes .xr/library/ from 0444 CAS
 ```
-- `xr stubgen --top50 --out-dir stubs/cran50`: genera stubs `.d.xr` desde paquetes CRAN instalados (`0% libR` en el compilador).
-- `xr port src_pkg --out ported_pkg`: porta paquetes R existentes a estructura `xr`.
+- `xr stubgen --top50 --out-dir stubs/cran50`: generates `.d.xr` stubs from installed CRAN packages (`0% libR` in the compiler).
+- `xr port src_pkg --out ported_pkg`: ports existing R packages to `xr` structure.
 
 ---
 
-## Capítulo 9. Flujo Agéntico de 1 Comando, MCP, Diagnósticos y Benchmarks
+## Chapter 9. 1-Command Agentic Workflow, MCP, Diagnostics, and Benchmarks
 
-### 9.1 Flujo recomendado de 1 comando (`< 5` turnos)
+### 9.1 Recommended 1-Command Workflow (`< 5` turns)
 ```bash
 xr check --fix --explain --test-contracts --deny-warnings solution.xr && bash smoke_test.sh
 ```
-- `--test-contracts` transpila y ejecuta automáticamente en `Rscript` sondas de frontera (`NA`, `Inf`, `TRUE` para `Numeric`, `double` fraccionario para `Integer`, vector plano para `Matrix`, reciclaje de longitudes múltiples `4` vs `2`, columnas faltantes en `DataFrame` y violación de cotas escalares/elementales) reportando cualquier `ContractHole`.
+- `--test-contracts` automatically transpiles and runs boundary probes in `Rscript` (`NA`, `Inf`, `TRUE` for `Numeric`, fractional `double` for `Integer`, flat vector for `Matrix`, length recycling with multiples `4` vs `2`, missing columns in `DataFrame`, and scalar/elementwise bound violations), reporting any `ContractHole`.
 
-### 9.2 Las 12 herramientas de `xr mcp`
-- **Básicas:** `xr_check`, `xr_explain`, `xr_format`, `xr_apply_fixes`, `xr_transpile_cran`, `xr_lock_verify`, `xr_check_package`, `xr_materialize_library`.
-- **Compuestas (v0.4.1+ / v0.5.0):**
-  - `xr_verify_and_autofix` (acepta `"test_contracts": true`)
+### 9.2 The 12 `xr mcp` Tools
+- **Core:** `xr_check`, `xr_explain`, `xr_format`, `xr_apply_fixes`, `xr_transpile_cran`, `xr_lock_verify`, `xr_check_package`, `xr_materialize_library`.
+- **Composite (v0.4.1+ / v0.5.0):**
+  - `xr_verify_and_autofix` (accepts `"test_contracts": true`)
   - `xr_run_verified`
   - `xr_donate_pure_r`
   - `xr_verify_s2_stubs`
 
-### 9.3 Códigos de diagnóstico principales
-| Rango | Significado |
+### 9.3 Primary Diagnostic Codes
+| Range | Meaning |
 | :--- | :--- |
-| `XR0101`–`XR0105` | Errores de tipo, incompatibilidad de refinamiento (`!na` / `!finite`), suma IEEE-754 |
-| `XR0201`–`XR0204` | Esquema `DataFrame<{...}>`, `Formula`, columnas faltantes |
-| `XR0301` | Símbolo no encontrado en ámbito léxico ni en `globalVariables()` / manifiesto base |
-| `XR0405`, `XR0409`, `XR0411`–`XR0412` | Layout `# @native`, lint de `;` / estilo, tags Roxygen y truthiness `stopifnot` |
-| `XR0501`–`XR0502` | Contratos de paquete / errores en `--cran` o `--pure-r` |
-| `XR0701`–`XR0703` | Violaciones de `DataFrame` / esquema con fix automático |
+| `XR0101`–`XR0105` | Type errors, refinement mismatch (`!na` / `!finite`), IEEE-754 sum widening |
+| `XR0201`–`XR0204` | `DataFrame<{...}>` schema, `Formula`, missing columns |
+| `XR0301` | Symbol not found in lexical scope, `globalVariables()`, or base manifest |
+| `XR0405`, `XR0409`, `XR0411`–`XR0412` | `# @native` layout, `;` / style lint, Roxygen tags, and `stopifnot` truthiness |
+| `XR0501`–`XR0502` | Package contracts / errors in `--cran` or `--pure-r` |
+| `XR0701`–`XR0703` | `DataFrame` / schema violations with automatic fix |
 
-### 9.4 Evidencia empírica (`XR-AgentBench v0.5.0`)
-Ver [`docs/benchmarks/AGENT_AB_V0_5_0_SCIENTIFIC_ERGONOMICS.md`](benchmarks/AGENT_AB_V0_5_0_SCIENTIFIC_ERGONOMICS.md):
-- **`T01`–`T08`:** caída de `16.5` (`v0.4.1`) a **`4.5` turnos** medianos (`31.50 s` TTVS, `4.30x` más rápido) y hasta **`146x`** de speedup en kernels `Kahan-SIMD8`.
-- **`T09` (Nelder-Mead MLE `N = 50,000`):** **`2.824x` (`pro`)** y **`6.306x` (`flash`)** gracias a la elisión de clausura `.xr_unchk_*`.
-- **`T10` (Cuadratura 2D `Matrix` + `(val, grad)` + L-BFGS):** **`1.55x`–`2.467x`** en `(val, grad)` (`800k`) y **`1.762x` (`pro`)** en MLE L-BFGS (`320k`), completando en `164.89 s` mientras `pro_base_r` excedió el límite de `300 s`.
+### 9.4 Empirical Evidence (`XR-AgentBench v0.5.0`)
+See [`docs/benchmarks/AGENT_AB_V0_5_0_SCIENTIFIC_ERGONOMICS.md`](benchmarks/AGENT_AB_V0_5_0_SCIENTIFIC_ERGONOMICS.md):
+- **`T01`–`T08`:** drop from `16.5` (`v0.4.1`) to **`4.5` median turns** (`31.50 s` TTVS, `4.30x` faster) and up to **`146x`** speedup on `Kahan-SIMD8` kernels.
+- **`T09` (Nelder-Mead MLE `N = 50,000`):** **`2.824x` (`pro`)** and **`6.306x` (`flash`)** thanks to `.xr_unchk_*` closure elision.
+- **`T10` (2D Quadrature `Matrix` + `(val, grad)` + L-BFGS):** **`1.55x`–`2.467x`** on `(val, grad)` (`800k`) and **`1.762x` (`pro`)** on L-BFGS MLE (`320k`), completing in `164.89 s` while `pro_base_r` exceeded the `300 s` timeout.

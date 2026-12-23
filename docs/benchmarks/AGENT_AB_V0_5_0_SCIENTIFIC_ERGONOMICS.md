@@ -1,4 +1,4 @@
-# `XR-AgentBench v0.5.0` — Ergonomía Científica (`T01`–`T10`)
+# `XR-AgentBench v0.5.0` — Scientific Ergonomics (`T01`–`T10`)
 
 Author: **Angel Luis Robles Fernandez**
 

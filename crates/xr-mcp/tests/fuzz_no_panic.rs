@@ -21,6 +21,10 @@ fn handles_unicode_nul_deep_nesting_and_malformed_types_without_panic() {
     let cases = [
         "",
         "\0\0\0",
+        "0::<\0",
+        "0::<?\0",
+        "f <- function(x: Vec<1>) x",
+        "f <- function(x: DataFrame<{1}>) x",
         "María José <- function(x <: ) <: UnknownType { {{{{{[[[[[(((((",
         "x <- '🚀🔥👨‍👩‍👧‍👦'\n(((((((()))))))",
         &"(".repeat(256),

@@ -1,4 +1,4 @@
-# `xr` v0.5.0 — Release Dossier: Ergonomía Científica & Manual Completo
+# `xr` v0.5.0 — Release Dossier: Scientific Ergonomics & Complete Manual
 
 - **Release Version:** `v0.5.0` (`MIT`, `ADR-003`: `0% libR` in static compiler, CLI, and `xr-worker` binary linkage)
 - **Author:** Angel Luis Robles Fernandez
@@ -22,7 +22,7 @@
 
 ## 2. Complete Code Manual (`docs/MANUAL.md`)
 
-- Published [`docs/MANUAL.md`](../MANUAL.md): comprehensive 9-chapter Spanish reference manual covering installation, gradual 3-valued types (`AnyNa`/`NoNa`/`Finite`), row-polymorphic `DataFrame`s, `# @requires`/`# @ensures` contracts, `# @native` SIMD/Matrix/2-pass/`(val, grad)` kernels, closure `.xr_unchk_*` elision, bidirectional CRAN/`--pure-r` bridge, `XRAN`/`CAS`, and `--test-contracts` / `xr mcp`.
+- Published [`docs/MANUAL.md`](../MANUAL.md): comprehensive 9-chapter reference manual covering installation, gradual 3-valued types (`AnyNa`/`NoNa`/`Finite`), row-polymorphic `DataFrame`s, `# @requires`/`# @ensures` contracts, `# @native` SIMD/Matrix/2-pass/`(val, grad)` kernels, closure `.xr_unchk_*` elision, bidirectional CRAN/`--pure-r` bridge, `XRAN`/`CAS`, and `--test-contracts` / `xr mcp`.
 
 ---
 

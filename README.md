@@ -10,11 +10,12 @@
 
 ## Architecture & Governance Documents
 
-- **[Manual Completo de Programación en `xr` v0.5.0 (ES)](docs/MANUAL.md)**
-- [Product Definition v0.1 — Adjudicated (ES)](docs/PRODUCT_DEFINITION.md)
-- [Development Contract — Spec-Driven & Commit 0 (ES)](docs/DEVELOPMENT_CONTRACT.md)
-- [ADR-003: Clean-Room GPL Boundary (ES)](docs/ADR-003-clean-room-gpl-boundary.md)
-- [KU Fleet & HPC Work Division — Two-Gear DiDAL + /swarm (ES)](docs/FLEET_WORK_DIVISION.md)
+- **[Complete Extended R Programming Manual (`xr v0.6.0`)](docs/MANUAL.md)**
+- [Product Definition v0.1 — Adjudicated](docs/PRODUCT_DEFINITION.md)
+- [Development Contract — Spec-Driven & Commit 0](docs/DEVELOPMENT_CONTRACT.md)
+- [ADR-003: Clean-Room GPL Boundary](docs/ADR-003-clean-room-gpl-boundary.md)
+- [`xr-worker` IPC Isolation & `libR` C Traps (`longjmp`, `SIGSEGV`, `SIGINT`, `PROMSXP`)](docs/XR_WORKER_IPC_AND_LIBR_TRAPS.md)
+- [KU Fleet & HPC Work Division — Two-Gear DiDAL + /swarm](docs/FLEET_WORK_DIVISION.md)
 - [DiDAL Forum Round 1 Report](docs/forum/ROUND_01_REPORT.md) & [Dialogue](docs/forum/ROUND_01_DIALOGUE.md)
 - [DiDAL Forum Round 2 Tripartite Report](docs/forum/ROUND_02_REPORT.md) & [Dialogue](docs/forum/ROUND_02_DIALOGUE.md)
 - [Historical Roast & Vision (Superseded)](docs/ROAST_AND_VISION.md)
@@ -24,19 +25,26 @@
 - [Release v0.4.0 Benchmark & Verification Dossier](docs/benchmarks/RELEASE_DOSSIER_V0_4_0.md)
 - [Release v0.4.1 Benchmark & Verification Dossier](docs/benchmarks/RELEASE_DOSSIER_V0_4_1.md)
 - [Release v0.5.0 Benchmark & Verification Dossier](docs/benchmarks/RELEASE_DOSSIER_V0_5_0.md)
+- [Release v0.6.0 Benchmark & Verification Dossier](docs/benchmarks/RELEASE_DOSSIER_V0_6_0.md)
 - [XR-AgentBench Phase 2: Skill, MCP & Multi-Tier Evaluation](docs/benchmarks/AGENT_AB_PHASE2_SKILL_MCP.md)
 - [XR-AgentBench Case Study (T09): Standalone Nelder-Mead & Niche MLE](docs/benchmarks/AGENT_AB_CASE_STUDY_NELDER_MEAD.md)
 - [XR-AgentBench v0.5.0: Scientific Ergonomics (`T01`–`T10`)](docs/benchmarks/AGENT_AB_V0_5_0_SCIENTIFIC_ERGONOMICS.md)
-- [ADR-005: Gradual Contracts, Kahan-SIMD8 & Bidirectional R Bridge (ES)](docs/ADR-005-gradual-contracts-and-native-simd.md)
-- [ADR-006: Scientific Computing Ergonomics v0.5.0 (ES)](docs/ADR-006-scientific-ergonomics-v050.md)
+- [ADR-005: Gradual Contracts, Kahan-SIMD8 & Bidirectional R Bridge](docs/ADR-005-gradual-contracts-and-native-simd.md)
+- [ADR-006: Scientific Computing Ergonomics v0.5.0](docs/ADR-006-scientific-ergonomics-v050.md)
+- [ADR-007: `xr-doc` 4-Layer Documentation, `.xrmd` & `pkgdown` Site Stack](docs/ADR-007-xr-doc-literate-and-site-stack.md)
 - [Roadmap v0.4.0 (Issues #35–#39)](docs/roadmap/XR_V0_4_0_GRADUAL_CONTRACTS_ROADMAP.md)
 - [4-Way Optimizer & XRAN Package Manager Benchmark](docs/benchmarks/XRAN_UCMINF_4WAY_BENCHMARK.md)
 
-## Quickstart (`v0.5.0`)
+## Quickstart (`v0.6.0`)
 
 ```bash
 cargo build --release --locked -p xr-cli -p xr-worker
 xr check --fix --explain --test-contracts --deny-warnings path/to/file.xr
+xr check --deny-warnings vignettes/getting-started.xrmd
+xr doc rd path/to/pkg_dir
+xr site build . --out site
+xr site init-pages . --enable
+xr site deploy . --branch gh-pages
 xr check path/to/file.xr --format agent-json
 xr run --daemon --plot-out plot.svg path/to/script.xr
 xr init && xr add ucminfrust.xr && xr lock && xr sync

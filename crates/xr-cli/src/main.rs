@@ -1,6 +1,7 @@
 //! `xr` (Extended R) single-binary CLI entrypoint (MIT, 0% libR).
 
 mod daemon;
+mod doc_cmd;
 mod pkg_cmd;
 mod repl;
 
@@ -11,8 +12,8 @@ use std::process::ExitCode;
 use anyhow::{Context, bail};
 use clap::{Parser, Subcommand, ValueEnum};
 use xr_diagnostic::{Severity, explain_code, render_human};
+use xr_mcp::check_source_in_project;
 use xr_mcp::pkg_check::{check_package_dir, resolve_package_dir};
-use xr_mcp::{apply_all_machine_fixes, check_source_in_project};
 use xr_pkg::{CasStore, XrLockfile, materialize_offline_library};
 use xr_transpile::{
     build_cran_target, build_provenance_for_package, build_provenance_for_source,
@@ -27,7 +28,7 @@ struct Cli {
 }
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
-enum OutputFormat {
+pub enum OutputFormat {
     Human,
     AgentJson,
 }
@@ -230,6 +231,16 @@ enum Commands {
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
         args: Vec<String>,
     },
+    /// Documentation & literate `.xrmd` tools (`rd`, `render`)
+    Doc {
+        #[command(subcommand)]
+        action: doc_cmd::DocSubcommand,
+    },
+    /// Static `pkgdown`-style website generator & GitHub Pages deploy (`build`, `init-pages`, `deploy`)
+    Site {
+        #[command(subcommand)]
+        action: doc_cmd::SiteSubcommand,
+    },
     /// Manage the per-user warm R daemon (`status` / `stop`)
     Daemon {
         #[command(subcommand)]
@@ -417,7 +428,11 @@ fn run() -> anyhow::Result<ExitCode> {
 
             let source = fs::read_to_string(&file)
                 .with_context(|| format!("failed to read {}", file.display()))?;
-            let (diags, phase_timings) = check_source_in_project(&file, &source, 1);
+            let (diags, phase_timings) = if doc_cmd::is_literate_ext(&file) {
+                xr_doc::literate::check_literate_str(&file.to_string_lossy(), &source)
+            } else {
+                check_source_in_project(&file, &source, 1)
+            };
             if let Some(prov_path) = provenance.as_deref()
                 && let Ok(prov) = build_provenance_for_source(&file.to_string_lossy(), &source)
             {
@@ -562,6 +577,26 @@ fn run() -> anyhow::Result<ExitCode> {
             if !pure_r {
                 bail!("pass `--pure-r` to `xr transpile`");
             }
+            if input.is_file() && doc_cmd::is_literate_ext(&input) {
+                let src = fs::read_to_string(&input)
+                    .with_context(|| format!("failed to read {}", input.display()))?;
+                let donated = xr_doc::literate::donate_literate_to_rmd(&src)?;
+                if let Some(ref out_p) = out {
+                    fs::write(out_p, &donated)?;
+                } else if matches!(format, OutputFormat::Human) {
+                    print!("{donated}");
+                } else {
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(&serde_json::json!({
+                            "status": "ok",
+                            "r_source": donated,
+                            "diagnostics": [],
+                        }))?
+                    );
+                }
+                return Ok(ExitCode::SUCCESS);
+            }
             if input.is_file() && out.is_none() {
                 let src = fs::read_to_string(&input)
                     .with_context(|| format!("failed to read {}", input.display()))?;
@@ -621,7 +656,7 @@ fn run() -> anyhow::Result<ExitCode> {
             Ok(ExitCode::SUCCESS)
         }
         Commands::Repl => repl::run_interactive_repl(),
-        Commands::Lint { file, fix, format } => run_lint_command(&file, fix, format),
+        Commands::Lint { file, fix, format } => doc_cmd::run_lint_command(&file, fix, format),
         Commands::Stubgen {
             top50,
             packages,
@@ -726,52 +761,12 @@ fn run() -> anyhow::Result<ExitCode> {
                 &args,
             )
         }
+        Commands::Doc { action } => doc_cmd::cmd_doc(action),
+        Commands::Site { action } => doc_cmd::cmd_site(action),
         Commands::Daemon { action } => match action {
             DaemonSubcommand::Status => daemon::cmd_daemon_status(),
             DaemonSubcommand::Stop => daemon::cmd_daemon_stop(),
         },
         Commands::DaemonServe { state_file } => daemon::cmd_daemon_serve(&state_file),
-    }
-}
-
-fn run_lint_command(file: &PathBuf, fix: bool, format: OutputFormat) -> anyhow::Result<ExitCode> {
-    let mut source =
-        fs::read_to_string(file).with_context(|| format!("failed to read {}", file.display()))?;
-    if fix {
-        let (patched, _) = apply_all_machine_fixes(file, &source);
-        source = format_xr_source(&patched)?;
-        fs::write(file, &source)?;
-    }
-
-    let (diags, _) = check_source_in_project(file, &source, 1);
-    let formatted = format_xr_source(&source)?;
-    let needs_fmt = formatted != source;
-    match format {
-        OutputFormat::Human => {
-            for d in &diags {
-                println!("{}", render_human(d, &source));
-            }
-            if needs_fmt {
-                eprintln!(
-                    "{}: formatting/alignment differs from `xr fmt`",
-                    file.display()
-                );
-            }
-        }
-        OutputFormat::AgentJson => {
-            println!("{}", serde_json::to_string_pretty(&diags)?);
-        }
-    }
-    let has_issues = diags
-        .iter()
-        .any(|d| matches!(d.severity, Severity::Error | Severity::Warning))
-        || needs_fmt;
-    if has_issues {
-        Ok(ExitCode::from(1))
-    } else {
-        if matches!(format, OutputFormat::Human) {
-            println!("xr lint OK: {} (0 issues, aligned)", file.display());
-        }
-        Ok(ExitCode::SUCCESS)
     }
 }

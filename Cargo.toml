@@ -15,10 +15,11 @@ members = [
   "crates/xr-worker",
   "crates/xr-oracle-harness",
   "crates/xr-stubgen",
+  "crates/xr-doc",
 ]
 
 [workspace.package]
-version = "0.5.0"
+version = "0.6.0"
 authors = ["Angel Luis Robles Fernandez"]
 edition = "2024"
 rust-version = "1.89"
@@ -39,6 +40,7 @@ xr-mcp = { path = "./crates/xr-mcp" }
 xr-worker = { path = "./crates/xr-worker" }
 xr-oracle-harness = { path = "./crates/xr-oracle-harness" }
 xr-stubgen = { path = "./crates/xr-stubgen" }
+xr-doc = { path = "./crates/xr-doc" }
 
 # Single canonical Biome CST revision (matches air @ 7c001ea, zero duplicates)
 biome_diagnostics = { git = "https://github.com/biomejs/biome", rev = "9d3f750b8931f697f5839bdc2a033bfd8cccfe97" }

@@ -200,7 +200,11 @@ pub(crate) fn parse_turbofish_call(p: &mut RParser, lhs: CompletedMarker) -> Com
             break;
         }
         first = false;
+        let before = p.cur_range().start();
         parse_type_expr(p, NewlinePolicy::ForbidUnparenthesized);
+        if p.cur_range().start() == before {
+            break;
+        }
     }
 
     expect_closing_angle(p, NewlinePolicy::ForbidUnparenthesized);
@@ -297,7 +301,11 @@ fn parse_type_arg_list(p: &mut RParser, policy: NewlinePolicy) {
             break;
         }
         first = false;
+        let before = p.cur_range().start();
         parse_type_expr(p, policy);
+        if p.cur_range().start() == before {
+            break;
+        }
     }
     expect_closing_angle(p, policy);
 }
@@ -347,11 +355,15 @@ fn parse_dataframe_type(p: &mut RParser, policy: NewlinePolicy) {
             tail.complete(p, XR_ROW_TAIL);
             break;
         }
+        let before = p.cur_range().start();
         let field = p.start();
         p.expect(IDENT);
         p.expect(T![:]);
         parse_type_expr(p, policy);
         field.complete(p, XR_ROW_FIELD);
+        if p.cur_range().start() == before {
+            break;
+        }
     }
 
     p.expect(T!['}']);
