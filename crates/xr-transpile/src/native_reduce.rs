@@ -175,17 +175,31 @@ pub(crate) fn render_reduction_bodies(
 
     let mut rs_pre = String::new();
     let mut c_pre = String::new();
-    if !elide_guards {
-        for pv in &cert.pre_scan_finite_check_vecs {
-            if vec_set.contains(pv) {
-                rs_pre.push_str(&format!(
-                    "    {{\n        let mut __pre_bad: u64 = 0;\n        for &__v in {pv}_in {{\n            __pre_bad |= ((__v.to_bits() & 0x7ff0_0000_0000_0000) == 0x7ff0_0000_0000_0000) as u64;\n        }}\n        if __pre_bad != 0 {{ return -3; }}\n    }}\n"
-                ));
-                c_pre.push_str(&format!(
-                    "    for (size_t __pi = 0; __pi < {pv}_len; ++__pi) {{\n        if (!isfinite({pv}_in[__pi])) return -3;\n    }}\n"
-                ));
-            }
+    for pv in &cert.pre_scan_finite_check_vecs {
+        let is_small_const = cert
+            .hoisted_entry_guards
+            .iter()
+            .any(|g| matches!(g, xr_hir::ContractAtom::LenEqConst(v, k) if v == pv && *k <= 64));
+        if vec_set.contains(pv) && (!elide_guards || is_small_const) {
+            rs_pre.push_str(&format!(
+                "    {{\n        let mut __pre_bad: u64 = 0;\n        for &__v in {pv}_in {{\n            __pre_bad |= ((__v.to_bits() & 0x7ff0_0000_0000_0000) == 0x7ff0_0000_0000_0000) as u64;\n        }}\n        if __pre_bad != 0 {{ return -3; }}\n    }}\n"
+            ));
+            c_pre.push_str(&format!(
+                "    for (size_t __pi = 0; __pi < {pv}_len; ++__pi) {{\n        if (!isfinite({pv}_in[__pi])) return -3;\n    }}\n"
+            ));
         }
+    }
+    if !elide_guards {
+        rs_pre.push_str(&crate::native_stmt::render_domain_elem_prescan(
+            cert,
+            vec_set,
+            TargetLang::Rust,
+        ));
+        c_pre.push_str(&crate::native_stmt::render_domain_elem_prescan(
+            cert,
+            vec_set,
+            TargetLang::C99,
+        ));
     }
 
     let _ = ExprId(0);

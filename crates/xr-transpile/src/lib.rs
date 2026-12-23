@@ -9,6 +9,7 @@ mod native_expr;
 pub mod native_lower;
 mod native_reduce;
 mod native_stmt;
+mod native_tuple;
 pub mod provenance;
 pub mod pure_r;
 

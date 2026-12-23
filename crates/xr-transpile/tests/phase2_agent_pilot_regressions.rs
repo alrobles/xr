@@ -195,19 +195,18 @@ multistmt_nll <- function(x: Numeric!finite, y: Numeric!finite, w: Numeric!finit
     assert_eq!(kr.out_len_expr_rs, "1usize");
     assert!(
         kr.rs_body
-            .contains("xr_twosum_add(&mut acc, &mut __xr_comp,"),
+            .contains("xr_twosum_add(&mut acc, &mut __xr_comp_acc,"),
         "{}",
         kr.rs_body
     );
     assert!(
         kr.rs_body
-            .contains("*out_out.get_unchecked_mut(0) = (acc + __xr_comp)"),
+            .contains("*out_out.get_unchecked_mut(0) = (acc) as f64;"),
         "{}",
         kr.rs_body
     );
     assert!(
-        kr.c_body
-            .contains("out_out[0] = (double)(acc + __xr_comp);"),
+        kr.c_body.contains("out_out[0] = (double)(acc);"),
         "{}",
         kr.c_body
     );

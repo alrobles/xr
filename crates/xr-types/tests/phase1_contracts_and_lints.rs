@@ -41,9 +41,14 @@ gather_axpy <- function(table, idx, x, alpha) {
     }
     let ns_per_fn = t0.elapsed().as_nanos() as f64 / iters as f64;
     println!("Phase 1 solver latency: {ns_per_fn:.1} ns/fn");
+    let budget_ns = if cfg!(debug_assertions) {
+        250_000.0
+    } else {
+        5_000.0
+    };
     assert!(
-        ns_per_fn < 50_000.0,
-        "solver too slow: {ns_per_fn:.1} ns/fn"
+        ns_per_fn < budget_ns,
+        "solver too slow: {ns_per_fn:.1} ns/fn (budget {budget_ns:.1})"
     );
 }
 

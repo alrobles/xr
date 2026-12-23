@@ -41,3 +41,9 @@ Use `external_bench_runner.py` to evaluate any external coding agent with the ex
      --score-manifest /tmp/xr_ab_external/manifest.json \
      --out-json /tmp/xr_ab_external/holdout_results.json
    ```
+
+## `xr v0.5.0` Scientific Ergonomics (`T01`–`T10`)
+
+- `nelder_mead_judge.R`: `T09` standalone Nelder-Mead + asymmetric niche MLE (`N = 50,000`).
+- `t10_lbfgs_judge.R`: `T10` standalone two-loop L-BFGS + 2D `Matrix<Numeric!finite>` quadrature `(val, grad)` (`800k` kernel / `320k` MLE).
+- `results_v050_scientific.json` & `docs/benchmarks/AGENT_AB_V0_5_0_SCIENTIFIC_ERGONOMICS.md`: full `v0.4.1` vs `v0.5.0` comparison.

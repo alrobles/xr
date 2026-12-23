@@ -191,7 +191,8 @@ fn tool_definitions() -> Value {
                     "file": { "type": "string" },
                     "source": { "type": "string" },
                     "write": { "type": "boolean" },
-                    "deny_warnings": { "type": "boolean" }
+                    "deny_warnings": { "type": "boolean" },
+                    "test_contracts": { "type": "boolean" }
                 }
             }
         },

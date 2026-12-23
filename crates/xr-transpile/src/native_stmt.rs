@@ -8,6 +8,7 @@ use crate::native_expr::{
     TargetLang, lower_expr_target, lower_expr_target_ctx_elide, lower_for_seq, lower_subset_lhs,
     try_vectorize_r_for_loop,
 };
+use crate::native_tuple::MultiOutKind;
 
 pub(crate) fn is_numeric_alloc_call(prog: &HirProgram, eid: ExprId) -> bool {
     let HirExprKind::Call { callee, .. } = &prog.expr(eid).kind else {
@@ -17,90 +18,6 @@ pub(crate) fn is_numeric_alloc_call(prog: &HirProgram, eid: ExprId) -> bool {
         &prog.expr(*callee).kind,
         HirExprKind::Ident(n) if matches!(n.as_str(), "numeric" | "double")
     )
-}
-
-/// Detects multi-statement `@native` scalar-return kernels (e.g. `for` loop with intermediate
-/// locals + `acc <- acc + term` returning `acc`) that do not match the 1-stmt `cert.scalar_reduction`.
-pub(crate) fn detect_multistmt_scalar_return(
-    prog: &HirProgram,
-    body_id: ExprId,
-    params: &[(String, bool)],
-) -> Option<String> {
-    let param_names: BTreeSet<&str> = params.iter().map(|(n, _)| n.as_str()).collect();
-    let stmts = match &prog.expr(body_id).kind {
-        HirExprKind::Block(s) => s.as_slice(),
-        _ => return None,
-    };
-    let mut has_for = false;
-    let mut has_alloc_or_write = false;
-    for s in stmts {
-        if let HirStmt::Expr(eid) = *s {
-            scan_scalar_shape(prog, eid, &mut has_for, &mut has_alloc_or_write);
-        }
-    }
-    if !has_for || has_alloc_or_write {
-        return None;
-    }
-    let last_eid = match stmts.last()? {
-        HirStmt::Expr(eid) => *eid,
-        _ => return None,
-    };
-    let ret_name = match &prog.expr(last_eid).kind {
-        HirExprKind::Ident(n) => n.clone(),
-        HirExprKind::Return(Some(inner)) => {
-            if let HirExprKind::Ident(n) = &prog.expr(*inner).kind {
-                n.clone()
-            } else {
-                return None;
-            }
-        }
-        _ => return None,
-    };
-    if param_names.contains(ret_name.as_str()) {
-        return None;
-    }
-    Some(ret_name)
-}
-
-fn scan_scalar_shape(
-    prog: &HirProgram,
-    eid: ExprId,
-    has_for: &mut bool,
-    has_alloc_or_write: &mut bool,
-) {
-    match &prog.expr(eid).kind {
-        HirExprKind::For { body, .. } => {
-            *has_for = true;
-            scan_scalar_shape(prog, *body, has_for, has_alloc_or_write);
-        }
-        HirExprKind::Assign { value, .. } => {
-            if is_numeric_alloc_call(prog, *value) {
-                *has_alloc_or_write = true;
-            }
-            scan_scalar_shape(prog, *value, has_for, has_alloc_or_write);
-        }
-        HirExprKind::AssignSubset { .. } => {
-            *has_alloc_or_write = true;
-        }
-        HirExprKind::If {
-            then_branch,
-            else_branch,
-            ..
-        } => {
-            scan_scalar_shape(prog, *then_branch, has_for, has_alloc_or_write);
-            if let Some(eb) = else_branch {
-                scan_scalar_shape(prog, *eb, has_for, has_alloc_or_write);
-            }
-        }
-        HirExprKind::Block(stmts) => {
-            for s in stmts {
-                if let HirStmt::Expr(sub) = *s {
-                    scan_scalar_shape(prog, sub, has_for, has_alloc_or_write);
-                }
-            }
-        }
-        _ => {}
-    }
 }
 
 fn collect_assigned_scalars(
@@ -149,7 +66,7 @@ pub(crate) fn lower_block_to_target(
     params: &[(String, bool)],
     cert: Option<&KernelProofCert>,
     elide_guards: bool,
-    scalar_ret_acc: Option<&str>,
+    multi_out: Option<&MultiOutKind>,
 ) -> String {
     let param_names: BTreeSet<String> = params.iter().map(|(n, _)| n.clone()).collect();
     let mut locals: BTreeSet<String> = param_names.clone();
@@ -169,9 +86,12 @@ pub(crate) fn lower_block_to_target(
         cert.map_or(0, |c| c.leading_stopifnot_stmts)
     };
     let mut out = String::new();
-    if !elide_guards && let Some(c) = cert {
+    if let Some(c) = cert {
         for pv in &c.pre_scan_finite_check_vecs {
-            if vec_set.contains(pv) {
+            let is_small_const = c.hoisted_entry_guards.iter().any(
+                |g| matches!(g, xr_hir::ContractAtom::LenEqConst(v, k) if v == pv && *k <= 64),
+            );
+            if vec_set.contains(pv) && (!elide_guards || is_small_const) {
                 match lang {
                     TargetLang::Rust => out.push_str(&format!(
                         "    {{\n        let mut __pre_bad: u64 = 0;\n        for &__v in {pv}_in {{\n            __pre_bad |= ((__v.to_bits() & 0x7ff0_0000_0000_0000) == 0x7ff0_0000_0000_0000) as u64;\n        }}\n        if __pre_bad != 0 {{ return -3; }}\n    }}\n"
@@ -182,6 +102,9 @@ pub(crate) fn lower_block_to_target(
                     TargetLang::RFallback => {}
                 }
             }
+        }
+        if !elide_guards {
+            out.push_str(&render_domain_elem_prescan(c, &vec_set, lang));
         }
     }
 
@@ -200,20 +123,31 @@ pub(crate) fn lower_block_to_target(
                 TargetLang::RFallback => {}
             }
         }
-        if scalar_ret_acc.is_some() {
-            match lang {
-                TargetLang::Rust => out.push_str("    let mut __xr_comp: f64 = 0.0_f64;\n"),
-                TargetLang::C99 => out.push_str("    double __xr_comp = 0.0;\n"),
-                TargetLang::RFallback => {}
+        if let Some(mo) = multi_out {
+            for acc in mo.accs() {
+                match lang {
+                    TargetLang::Rust => {
+                        out.push_str(&format!("    let mut __xr_comp_{acc}: f64 = 0.0_f64;\n"))
+                    }
+                    TargetLang::C99 => {
+                        out.push_str(&format!("    double __xr_comp_{acc} = 0.0;\n"))
+                    }
+                    TargetLang::RFallback => {}
+                }
             }
         }
     }
 
+    let empty_accs = BTreeSet::new();
+    let accs = multi_out.map_or(&empty_accs, MultiOutKind::accs);
     for (idx, stmt) in stmts.iter().enumerate().skip(skip) {
         let HirStmt::Expr(eid) = stmt else {
             continue;
         };
         let is_last = idx + 1 == stmts.len();
+        if is_last && multi_out.is_some() && !matches!(lang, TargetLang::RFallback) {
+            continue;
+        }
         out.push_str(&lower_stmt_target(
             prog,
             source,
@@ -223,21 +157,47 @@ pub(crate) fn lower_block_to_target(
             &vec_set,
             is_last,
             None,
+            false,
             cert,
             elide_guards,
-            scalar_ret_acc,
+            accs,
         ));
     }
 
-    if let Some(acc) = scalar_ret_acc {
-        match lang {
-            TargetLang::Rust => out.push_str(&format!(
-                "    unsafe {{ *out_out.get_unchecked_mut(0) = ({acc} + __xr_comp) as f64; }}\n"
-            )),
-            TargetLang::C99 => {
-                out.push_str(&format!("    out_out[0] = (double)({acc} + __xr_comp);\n"))
+    if let Some(mo) = multi_out {
+        for acc in mo.accs() {
+            match lang {
+                TargetLang::Rust => {
+                    out.push_str(&format!("    {acc} = ({acc} + __xr_comp_{acc}) as f64;\n"))
+                }
+                TargetLang::C99 => out.push_str(&format!("    {acc} += __xr_comp_{acc};\n")),
+                TargetLang::RFallback => {}
             }
-            TargetLang::RFallback => {}
+        }
+        let exprs: Vec<ExprId> = match mo {
+            MultiOutKind::ScalarTail { tail_expr, .. } => vec![*tail_expr],
+            MultiOutKind::Tuple { exprs, .. } => exprs.clone(),
+        };
+        for (slot, expr_id) in exprs.iter().enumerate() {
+            let expr_s = lower_expr_target_ctx_elide(
+                prog,
+                source,
+                *expr_id,
+                lang,
+                &vec_set,
+                None,
+                cert,
+                elide_guards,
+            );
+            match lang {
+                TargetLang::Rust => out.push_str(&format!(
+                    "    unsafe {{ *out_out.get_unchecked_mut({slot}) = ({expr_s}) as f64; }}\n"
+                )),
+                TargetLang::C99 => {
+                    out.push_str(&format!("    out_out[{slot}] = (double)({expr_s});\n"))
+                }
+                TargetLang::RFallback => {}
+            }
         }
     }
     out
@@ -253,9 +213,10 @@ fn lower_stmt_target(
     vec_set: &BTreeSet<String>,
     is_last: bool,
     loop_0b: Option<(&str, &str)>,
+    in_loop: bool,
     cert: Option<&KernelProofCert>,
     elide_guards: bool,
-    scalar_ret_acc: Option<&str>,
+    scalar_accs: &BTreeSet<String>,
 ) -> String {
     match &prog.expr(eid).kind {
         HirExprKind::Assign { target, value, .. } => {
@@ -270,8 +231,8 @@ fn lower_stmt_target(
                 };
             }
             if !matches!(lang, TargetLang::RFallback)
-                && loop_0b.is_some()
-                && scalar_ret_acc.is_some_and(|acc| acc == target)
+                && (in_loop || loop_0b.is_some())
+                && scalar_accs.contains(target)
                 && let HirExprKind::Binary {
                     op: HirBinOp::Add,
                     lhs,
@@ -299,10 +260,10 @@ fn lower_stmt_target(
                     );
                     return match lang {
                         TargetLang::Rust => format!(
-                            "    xr_twosum_add(&mut {target}, &mut __xr_comp, ({term_s}) as f64);\n"
+                            "    xr_twosum_add(&mut {target}, &mut __xr_comp_{target}, ({term_s}) as f64);\n"
                         ),
                         TargetLang::C99 => format!(
-                            "    {{ double __v = (double)({term_s}); double __t = {target} + __v; if (fabs({target}) >= fabs(__v)) __xr_comp += ({target} - __t) + __v; else __xr_comp += (__v - __t) + {target}; {target} = __t; }}\n"
+                            "    {{ double __v = (double)({term_s}); double __t = {target} + __v; if (fabs({target}) >= fabs(__v)) __xr_comp_{target} += ({target} - __t) + __v; else __xr_comp_{target} += (__v - __t) + {target}; {target} = __t; }}\n"
                         ),
                         TargetLang::RFallback => unreachable!(),
                     };
@@ -424,7 +385,7 @@ fn lower_stmt_target(
             if !matches!(lang, TargetLang::RFallback)
                 && let Some(c) = cert
                 && let Some(ref bound_vec) = c.unified_loop_len_var
-                && (!c.proven_in_bounds_accesses.is_empty() || scalar_ret_acc.is_some())
+                && (!c.proven_in_bounds_accesses.is_empty() || !scalar_accs.is_empty())
             {
                 let zvar = format!("{var}_0b");
                 let body_str = lower_block_to_target_inner(
@@ -435,9 +396,10 @@ fn lower_stmt_target(
                     locals,
                     vec_set,
                     Some((var, &zvar)),
+                    true,
                     Some(c),
                     elide_guards,
-                    scalar_ret_acc,
+                    scalar_accs,
                 );
                 let has_clamp = !c.clamped_gather_accesses.is_empty();
                 let has_fin = !elide_guards && !c.fused_finite_check_vecs.is_empty();
@@ -528,9 +490,10 @@ fn lower_stmt_target(
                 locals,
                 vec_set,
                 None,
+                true,
                 cert,
                 elide_guards,
-                scalar_ret_acc,
+                scalar_accs,
             );
             match lang {
                 TargetLang::Rust => format!(
@@ -565,9 +528,10 @@ fn lower_stmt_target(
                 locals,
                 vec_set,
                 loop_0b,
+                in_loop,
                 cert,
                 elide_guards,
-                scalar_ret_acc,
+                scalar_accs,
             );
             let e_str = else_branch.map(|eb| {
                 lower_block_to_target_inner(
@@ -578,9 +542,10 @@ fn lower_stmt_target(
                     locals,
                     vec_set,
                     loop_0b,
+                    in_loop,
                     cert,
                     elide_guards,
-                    scalar_ret_acc,
+                    scalar_accs,
                 )
             });
             match lang {
@@ -606,6 +571,30 @@ fn lower_stmt_target(
                     .map(|v| lower_expr_target(prog, source, v, lang, vec_set))
                     .unwrap_or_else(|| "NULL".to_string());
                 format!("  return({expr})\n")
+            } else if !is_last {
+                if let Some(val_id) = opt {
+                    let val_s = lower_expr_target_ctx_elide(
+                        prog,
+                        source,
+                        *val_id,
+                        lang,
+                        vec_set,
+                        loop_0b,
+                        cert,
+                        elide_guards,
+                    );
+                    match lang {
+                        TargetLang::Rust => format!(
+                            "    if !out_out.is_empty() {{ unsafe {{ *out_out.get_unchecked_mut(0) = ({val_s}) as f64; }} }}\n    return 0;\n"
+                        ),
+                        TargetLang::C99 => format!(
+                            "    if (out_len > 0) out_out[0] = (double)({val_s});\n    return 0;\n"
+                        ),
+                        TargetLang::RFallback => unreachable!(),
+                    }
+                } else {
+                    "    return 0;\n".to_string()
+                }
             } else {
                 String::new()
             }
@@ -629,9 +618,10 @@ fn lower_block_to_target_inner(
     locals: &mut BTreeSet<String>,
     vec_set: &BTreeSet<String>,
     loop_0b: Option<(&str, &str)>,
+    in_loop: bool,
     cert: Option<&KernelProofCert>,
     elide_guards: bool,
-    scalar_ret_acc: Option<&str>,
+    scalar_accs: &BTreeSet<String>,
 ) -> String {
     let stmts = match &prog.expr(node_id).kind {
         HirExprKind::Block(s) => s.clone(),
@@ -649,10 +639,64 @@ fn lower_block_to_target_inner(
                 vec_set,
                 false,
                 loop_0b,
+                in_loop,
                 cert,
                 elide_guards,
-                scalar_ret_acc,
+                scalar_accs,
             ));
+        }
+    }
+    out
+}
+
+pub(crate) fn render_domain_elem_prescan(
+    cert: &KernelProofCert,
+    vec_set: &BTreeSet<String>,
+    lang: TargetLang,
+) -> String {
+    use xr_hir::{CmpOp, ContractAtom};
+    let cmp_op = |op: CmpOp| -> &'static str {
+        match op {
+            CmpOp::Lt => "<",
+            CmpOp::Le => "<=",
+            CmpOp::Eq => "==",
+            CmpOp::Ne => "!=",
+            CmpOp::Ge => ">=",
+            CmpOp::Gt => ">",
+        }
+    };
+    let mut out = String::new();
+    for atom in &cert.domain_elem_guards {
+        match atom {
+            ContractAtom::ElemScalarCmp { vec_var, op, bound } if vec_set.contains(vec_var) => {
+                let ops = cmp_op(*op);
+                match lang {
+                    TargetLang::Rust => out.push_str(&format!(
+                        "    for &__v in {vec_var}_in {{ if !((__v as f64) {ops} {bound:?}_f64) {{ return -5; }} }}\n"
+                    )),
+                    TargetLang::C99 => out.push_str(&format!(
+                        "    for (size_t __di = 0; __di < {vec_var}_len; ++__di) {{ if (!({vec_var}_in[__di] {ops} (double){bound:?})) return -5; }}\n"
+                    )),
+                    TargetLang::RFallback => {}
+                }
+            }
+            ContractAtom::ElemVecCmp {
+                lhs_vec,
+                op,
+                rhs_vec,
+            } if vec_set.contains(lhs_vec) && vec_set.contains(rhs_vec) => {
+                let ops = cmp_op(*op);
+                match lang {
+                    TargetLang::Rust => out.push_str(&format!(
+                        "    for __di in 0usize..({lhs_vec}_in.len().min({rhs_vec}_in.len())) {{ if !(({lhs_vec}_in[__di] as f64) {ops} ({rhs_vec}_in[__di] as f64)) {{ return -5; }} }}\n"
+                    )),
+                    TargetLang::C99 => out.push_str(&format!(
+                        "    for (size_t __di = 0; __di < {lhs_vec}_len && __di < {rhs_vec}_len; ++__di) {{ if (!({lhs_vec}_in[__di] {ops} {rhs_vec}_in[__di])) return -5; }}\n"
+                    )),
+                    TargetLang::RFallback => {}
+                }
+            }
+            _ => {}
         }
     }
     out

@@ -148,25 +148,49 @@ pub fn parse_text_contract_clauses(raw: &str, out: &mut Vec<ContractAtom>) {
         } else if let Some(inner) = s.strip_prefix("!anyNA(").and_then(|x| x.strip_suffix(')')) {
             out.push(ContractAtom::NoNa(inner.trim().to_string()));
         } else if let Some(inner) = s
+            .strip_prefix("!is.object(")
+            .and_then(|x| x.strip_suffix(')'))
+            && is_ident(inner.trim())
+        {
+            out.push(ContractAtom::NotObject(inner.trim().to_string()));
+        } else if let Some(inner) = s
+            .strip_prefix("is.null(dim(")
+            .and_then(|x| x.strip_suffix("))"))
+            && is_ident(inner.trim())
+        {
+            out.push(ContractAtom::NoDim(inner.trim().to_string()));
+        } else if let Some(inner) = s
             .strip_prefix("all(is.finite(")
             .and_then(|x| x.strip_suffix("))"))
         {
             out.push(ContractAtom::AllFinite(inner.trim().to_string()));
-        } else if let Some(inner) = s.strip_prefix("all(").and_then(|x| x.strip_suffix(')'))
-            && let Some((lhs_e, rhs_e)) = inner.split_once('&')
-            && let Some((v1, lo_s)) = lhs_e.trim().split_once(">=")
-            && let Some((v2, hi_s)) = rhs_e.trim().split_once("<=")
-            && is_ident(v1.trim())
-            && v1.trim() == v2.trim()
-            && matches!(lo_s.trim(), "1" | "1L")
-            && let Some(tbl) = strip_call(hi_s.trim(), "length")
-        {
-            out.push(ContractAtom::ElemRange {
-                vec_var: v1.trim().to_string(),
-                lo: 1,
-                hi_len_of: Some(tbl.to_string()),
-                hi_const: None,
-            });
+        } else if let Some(inner) = s.strip_prefix("all(").and_then(|x| x.strip_suffix(')')) {
+            if let Some((lhs_e, rhs_e)) = inner.split_once('&')
+                && let Some((v1, lo_s)) = lhs_e.trim().split_once(">=")
+                && let Some((v2, hi_s)) = rhs_e.trim().split_once("<=")
+                && is_ident(v1.trim())
+                && v1.trim() == v2.trim()
+                && matches!(lo_s.trim(), "1" | "1L")
+                && let Some(tbl) = strip_call(hi_s.trim(), "length")
+            {
+                out.push(ContractAtom::ElemRange {
+                    vec_var: v1.trim().to_string(),
+                    lo: 1,
+                    hi_len_of: Some(tbl.to_string()),
+                    hi_const: None,
+                });
+            } else if let Some((l, r)) = inner
+                .trim()
+                .split_once("<=")
+                .or_else(|| inner.trim().split_once('<'))
+                && let Some(lv) = strip_call(l.trim(), "abs")
+                && let Ok(bound) = r.trim().trim_end_matches('L').parse::<f64>()
+                && bound >= 1e300
+            {
+                out.push(ContractAtom::AllFinite(lv.to_string()));
+            } else {
+                parse_all_cmp_clause(inner.trim(), out);
+            }
         } else if let Some(inner) = strip_call(s, "is.finite") {
             out.push(ContractAtom::AllFinite(inner.to_string()));
         } else if let Some((l, r)) = s.split_once("==")
@@ -176,6 +200,40 @@ pub fn parse_text_contract_clauses(raw: &str, out: &mut Vec<ContractAtom>) {
             )
         {
             out.push(ContractAtom::LenEq(lv.to_string(), rv.to_string()));
+        } else if let Some((l, r)) = s.split_once("==")
+            && let Some((vec_var, mat_var, is_ncol)) = parse_len_eq_mat_dim(l.trim(), r.trim())
+        {
+            out.push(ContractAtom::LenEqMatDim {
+                vec_var,
+                mat_var,
+                is_ncol,
+            });
+        } else if let Some((l, r)) = s
+            .split_once(">=")
+            .or_else(|| s.split_once("=="))
+            .or_else(|| s.split_once('>'))
+            && let Some((mat_var, is_ncol)) = strip_mat_dim(l.trim())
+            && let Ok(k) = r.trim().trim_end_matches('L').parse::<i64>()
+        {
+            if s.contains("==") {
+                out.push(ContractAtom::MatDimEqConst {
+                    mat_var: mat_var.clone(),
+                    is_ncol,
+                    val: k,
+                });
+            }
+            let min_val = if s.contains('>') && !s.contains(">=") {
+                k.saturating_add(1)
+            } else {
+                k
+            };
+            if min_val >= 1 {
+                out.push(ContractAtom::MatDimGe {
+                    mat_var,
+                    is_ncol,
+                    min_val,
+                });
+            }
         } else if let Some((l, r)) = s
             .split_once(">=")
             .or_else(|| s.split_once("=="))
@@ -183,6 +241,9 @@ pub fn parse_text_contract_clauses(raw: &str, out: &mut Vec<ContractAtom>) {
             && let Some(lv) = strip_call(l.trim(), "length")
             && let Ok(k) = r.trim().trim_end_matches('L').parse::<i64>()
         {
+            if s.contains("==") {
+                out.push(ContractAtom::LenEqConst(lv.to_string(), k));
+            }
             let min_len = if s.contains('>') && !s.contains(">=") {
                 k.saturating_add(1)
             } else {
@@ -202,18 +263,57 @@ pub fn parse_text_contract_clauses(raw: &str, out: &mut Vec<ContractAtom>) {
             ] {
                 if let Some((l, r)) = s.split_once(op_str) {
                     let lv = l.trim();
-                    if is_ident(lv)
-                        && let Ok(bound) = r.trim().trim_end_matches('L').parse::<f64>()
-                    {
-                        out.push(ContractAtom::ScalarCmp {
-                            var: lv.to_string(),
-                            op,
-                            bound,
-                        });
+                    let rv = r.trim();
+                    if is_ident(lv) {
+                        if let Ok(bound) = rv.trim_end_matches('L').parse::<f64>() {
+                            out.push(ContractAtom::ScalarCmp {
+                                var: lv.to_string(),
+                                op,
+                                bound,
+                            });
+                        } else if is_ident(rv) {
+                            out.push(ContractAtom::ScalarVarCmp {
+                                lhs: lv.to_string(),
+                                op,
+                                rhs: rv.to_string(),
+                            });
+                        }
                     }
                     break;
                 }
             }
+        }
+    }
+}
+
+fn parse_all_cmp_clause(inner: &str, out: &mut Vec<ContractAtom>) {
+    for (op_str, op) in [
+        (">=", CmpOp::Ge),
+        ("<=", CmpOp::Le),
+        ("==", CmpOp::Eq),
+        ("!=", CmpOp::Ne),
+        (">", CmpOp::Gt),
+        ("<", CmpOp::Lt),
+    ] {
+        if let Some((l, r)) = inner.split_once(op_str) {
+            let lv = l.trim();
+            let rv = r.trim();
+            if is_ident(lv) {
+                if let Ok(bound) = rv.trim_end_matches('L').parse::<f64>() {
+                    out.push(ContractAtom::ElemScalarCmp {
+                        vec_var: lv.to_string(),
+                        op,
+                        bound,
+                    });
+                } else if is_ident(rv) {
+                    out.push(ContractAtom::ElemVecCmp {
+                        lhs_vec: lv.to_string(),
+                        op,
+                        rhs_vec: rv.to_string(),
+                    });
+                }
+            }
+            break;
         }
     }
 }
@@ -523,4 +623,24 @@ fn extract_cmp_guard(
             bound,
         });
     }
+}
+
+fn strip_mat_dim(s: &str) -> Option<(String, bool)> {
+    if let Some(m) = strip_call(s, "nrow") {
+        return Some((m.to_string(), false));
+    }
+    if let Some(m) = strip_call(s, "ncol") {
+        return Some((m.to_string(), true));
+    }
+    None
+}
+
+fn parse_len_eq_mat_dim(l: &str, r: &str) -> Option<(String, String, bool)> {
+    if let (Some(v), Some((m, is_ncol))) = (strip_call(l, "length"), strip_mat_dim(r)) {
+        return Some((v.to_string(), m, is_ncol));
+    }
+    if let (Some((m, is_ncol)), Some(v)) = (strip_mat_dim(l), strip_call(r, "length")) {
+        return Some((v.to_string(), m, is_ncol));
+    }
+    None
 }

@@ -62,6 +62,9 @@ enum Commands {
         /// Include deterministic remediation explanations for any reported diagnostic codes
         #[arg(long)]
         explain: bool,
+        /// Fuzz parameter types and `# @requires` contract boundaries via Rscript
+        #[arg(long)]
+        test_contracts: bool,
     },
     /// Deterministic offline explanation for an XR diagnostic code
     Explain { code: String },
@@ -263,10 +266,15 @@ fn run() -> anyhow::Result<ExitCode> {
             provenance,
             fix,
             explain,
+            test_contracts,
         } => {
-            if fix || explain {
-                let rep =
-                    xr_mcp::compound_tools::verify_and_autofix_path(&file, fix, deny_warnings)?;
+            if fix || explain || test_contracts {
+                let rep = xr_mcp::compound_tools::verify_and_autofix_path_with_opts(
+                    &file,
+                    fix,
+                    deny_warnings,
+                    test_contracts,
+                )?;
                 if let Some(prov_path) = provenance.as_deref() {
                     if let Some(pkg_dir) = resolve_package_dir(&file) {
                         let prov = build_provenance_for_package(&pkg_dir)?;
@@ -323,14 +331,25 @@ fn run() -> anyhow::Result<ExitCode> {
                                 println!("  Remediation ({}): {}", d.code, exp.remediation);
                             }
                         }
+                        if let Some(ref fuzz) = rep.contract_fuzz {
+                            for h in &fuzz.silent_holes {
+                                eprintln!(
+                                    "Contract hole in {} [{}]: {}",
+                                    h.function, h.probe, h.detail
+                                );
+                            }
+                        }
                         if rep.clean {
                             let k_info: Vec<String> = rep
                                 .native_kernels
                                 .iter()
                                 .map(|k| format!("{}[{}, {}]", k.function, k.guard_tier, k.fp_mode))
                                 .collect();
+                            let fuzz_msg = rep.contract_fuzz.as_ref().map_or(String::new(), |f| {
+                                format!(", contracts {}/{}", f.probes_passed, f.probes_total)
+                            });
                             println!(
-                                "xr check OK: {} ({} @native kernel(s){}, {} elided call(s))",
+                                "xr check OK: {} ({} @native kernel(s){}, {} elided call(s){})",
                                 file.display(),
                                 k_info.len(),
                                 if k_info.is_empty() {
@@ -338,7 +357,8 @@ fn run() -> anyhow::Result<ExitCode> {
                                 } else {
                                     format!(": {}", k_info.join(", "))
                                 },
-                                rep.elided_call_sites.len()
+                                rep.elided_call_sites.len(),
+                                fuzz_msg
                             );
                         }
                     }

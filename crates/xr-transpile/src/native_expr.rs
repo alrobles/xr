@@ -140,18 +140,46 @@ pub(crate) fn build_native_fallback_stopifnot(
     fn_id: ExprId,
     params: &[(String, bool)],
     param_kinds: &[crate::native_lower::ParamKind],
+    cert: &KernelProofCert,
 ) -> String {
     let aliases = crate::pure_r::collect_type_aliases(prog);
     let mut clauses =
         crate::pure_r::collect_fn_synthesized_stopifnot_clauses(prog, source, fn_id, &aliases);
+    let mut push_unique = |cl: String| {
+        let norm = cl.split_whitespace().collect::<Vec<_>>().join(" ");
+        if !clauses
+            .iter()
+            .any(|c| c.split_whitespace().collect::<Vec<_>>().join(" ") == norm)
+        {
+            clauses.push(cl);
+        }
+    };
     for ((pname, _), kind) in params.iter().zip(param_kinds.iter()) {
-        if matches!(kind, crate::native_lower::ParamKind::IntVec) {
-            let int_cl = format!("is.integer({pname})");
-            if !clauses
-                .iter()
-                .any(|c| c.split_whitespace().collect::<Vec<_>>().join(" ") == int_cl)
-            {
-                clauses.push(int_cl);
+        match kind {
+            crate::native_lower::ParamKind::IntVec => {
+                push_unique(format!("is.integer({pname})"));
+                push_unique(format!("!is.object({pname})"));
+            }
+            crate::native_lower::ParamKind::RealMat => {
+                push_unique(format!("is.matrix({pname})"));
+                if cert.proven_finite_params.contains(pname) {
+                    push_unique(format!("is.numeric({pname})"));
+                    push_unique(format!("!is.object({pname})"));
+                }
+            }
+            crate::native_lower::ParamKind::Scalar => {
+                push_unique(format!("length({pname}) == 1L"));
+                push_unique(format!("is.null(dim({pname}))"));
+                if cert.proven_finite_params.contains(pname) {
+                    push_unique(format!("is.numeric({pname})"));
+                    push_unique(format!("!is.object({pname})"));
+                }
+            }
+            crate::native_lower::ParamKind::RealVec => {
+                if cert.proven_finite_params.contains(pname) {
+                    push_unique(format!("is.numeric({pname})"));
+                    push_unique(format!("!is.object({pname})"));
+                }
             }
         }
     }
@@ -187,12 +215,30 @@ pub(crate) fn lower_for_seq(
     source: &str,
     seq: ExprId,
 ) -> (String, String, String) {
+    let dim_call_expr = |eid: ExprId| -> Option<(String, String)> {
+        if let HirExprKind::Call { callee, args, .. } = &prog.expr(eid).kind
+            && let HirExprKind::Ident(c) = &prog.expr(*callee).kind
+            && let Some(first) = args.first().and_then(|a| a.value)
+            && let HirExprKind::Ident(v) = &prog.expr(first).kind
+        {
+            match c.as_str() {
+                "length" => return Some((format!("{v}_len"), format!("{v}_len"))),
+                "nrow" => return Some((format!("{v}_nrow"), format!("{v}_nrow"))),
+                "ncol" => return Some((format!("{v}_ncol"), format!("{v}_ncol"))),
+                _ => {}
+            }
+        }
+        None
+    };
     match &prog.expr(seq).kind {
         HirExprKind::Binary {
             op: HirBinOp::Seq,
             rhs,
             ..
         } => {
+            if let Some((rs_d, c_d)) = dim_call_expr(*rhs) {
+                return (rs_d, c_d, slice_raw_source(prog, source, seq));
+            }
             let r_rs = lower_expr_target(prog, source, *rhs, TargetLang::Rust, &BTreeSet::new());
             let r_c = lower_expr_target(prog, source, *rhs, TargetLang::C99, &BTreeSet::new());
             (
@@ -201,16 +247,34 @@ pub(crate) fn lower_for_seq(
                 slice_raw_source(prog, source, seq),
             )
         }
-        HirExprKind::Call { callee, args, .. } if matches!(&prog.expr(*callee).kind, HirExprKind::Ident(c) if c == "seq_along") =>
+        HirExprKind::Call { callee, args, .. }
+            if matches!(
+                &prog.expr(*callee).kind,
+                HirExprKind::Ident(c) if matches!(c.as_str(), "seq_along" | "seq_len")
+            ) =>
         {
-            if let Some(first) = args.first().and_then(|a| a.value)
-                && let HirExprKind::Ident(v) = &prog.expr(first).kind
-            {
-                return (
-                    format!("{v}_len"),
-                    format!("{v}_len"),
-                    slice_raw_source(prog, source, seq),
-                );
+            if let Some(first) = args.first().and_then(|a| a.value) {
+                if let HirExprKind::Ident(v) = &prog.expr(first).kind {
+                    let is_seq_along = matches!(
+                        &prog.expr(*callee).kind,
+                        HirExprKind::Ident(c) if c == "seq_along"
+                    );
+                    if is_seq_along {
+                        return (
+                            format!("{v}_len"),
+                            format!("{v}_len"),
+                            slice_raw_source(prog, source, seq),
+                        );
+                    }
+                    return (
+                        format!("({v}) as usize"),
+                        format!("(size_t)({v})"),
+                        slice_raw_source(prog, source, seq),
+                    );
+                }
+                if let Some((rs_d, c_d)) = dim_call_expr(first) {
+                    return (rs_d, c_d, slice_raw_source(prog, source, seq));
+                }
             }
             (
                 "0usize".into(),
@@ -287,13 +351,26 @@ pub(crate) fn lower_expr_target_ctx_elide(
                 let raw = slice_raw_source(prog, source, eid);
                 match lang {
                     TargetLang::Rust => {
-                        if raw.contains('.') || raw.contains('e') || raw.contains('E') {
+                        if raw == "Inf" {
+                            "f64::INFINITY".to_string()
+                        } else if raw == "NaN" || raw == "NA_real_" {
+                            "f64::NAN".to_string()
+                        } else if raw.contains('.') || raw.contains('e') || raw.contains('E') {
                             format!("{raw}_f64")
                         } else {
                             format!("{raw}.0_f64")
                         }
                     }
-                    TargetLang::C99 | TargetLang::RFallback => raw,
+                    TargetLang::C99 => {
+                        if raw == "Inf" {
+                            "INFINITY".to_string()
+                        } else if raw == "NaN" || raw == "NA_real_" {
+                            "NAN".to_string()
+                        } else {
+                            raw
+                        }
+                    }
+                    TargetLang::RFallback => raw,
                 }
             }
             _ => slice_raw_source(prog, source, eid),
@@ -310,11 +387,52 @@ pub(crate) fn lower_expr_target_ctx_elide(
             }
             if matches!(lang, TargetLang::Rust | TargetLang::C99) && n == "pi" {
                 "3.14159265358979323846".to_string()
+            } else if matches!(lang, TargetLang::Rust) && n == "Inf" {
+                "f64::INFINITY".to_string()
+            } else if matches!(lang, TargetLang::C99) && n == "Inf" {
+                "INFINITY".to_string()
+            } else if matches!(lang, TargetLang::Rust) && (n == "NaN" || n == "NA_real_") {
+                "f64::NAN".to_string()
+            } else if matches!(lang, TargetLang::C99) && (n == "NaN" || n == "NA_real_") {
+                "NAN".to_string()
             } else {
                 n.clone()
             }
         }
         HirExprKind::Subset { base, args, .. } => {
+            if let HirExprKind::Ident(name) = &prog.expr(*base).kind
+                && args.len() == 2
+            {
+                let r_idx = lower_expr_target_ctx_elide(
+                    prog,
+                    source,
+                    args[0],
+                    lang,
+                    _vec_set,
+                    loop_0b,
+                    cert,
+                    elide_guards,
+                );
+                let c_idx = lower_expr_target_ctx_elide(
+                    prog,
+                    source,
+                    args[1],
+                    lang,
+                    _vec_set,
+                    loop_0b,
+                    cert,
+                    elide_guards,
+                );
+                return match lang {
+                    TargetLang::Rust => format!(
+                        "{{ let __r0 = (({r_idx}) as usize).saturating_sub(1); let __c0 = (({c_idx}) as usize).saturating_sub(1); if __r0 >= {name}_nrow || __c0 >= {name}_ncol {{ return -2; }} {name}_in[__r0 + __c0 * {name}_nrow] }}"
+                    ),
+                    TargetLang::C99 => format!(
+                        "(((size_t)({r_idx}) < 1 || (size_t)({r_idx}) > {name}_nrow || (size_t)({c_idx}) < 1 || (size_t)({c_idx}) > {name}_ncol) ? 0.0 : {name}_in[((size_t)({r_idx}) - 1) + ((size_t)({c_idx}) - 1) * {name}_nrow])"
+                    ),
+                    TargetLang::RFallback => format!("{name}[{r_idx}, {c_idx}]"),
+                };
+            }
             if let HirExprKind::Ident(name) = &prog.expr(*base).kind
                 && let Some(idx_id) = args.first()
             {
@@ -499,12 +617,16 @@ pub(crate) fn lower_expr_target_ctx_elide(
                 TargetLang::RFallback => format!("{cname}({})", argv.join(", ")),
                 TargetLang::Rust => match cname.as_str() {
                     "length" if argv.len() == 1 => format!("({}_len as f64)", argv[0]),
+                    "nrow" if argv.len() == 1 => format!("({}_nrow as f64)", argv[0]),
+                    "ncol" if argv.len() == 1 => format!("({}_ncol as f64)", argv[0]),
                     "abs" if argv.len() == 1 => {
                         format!(
                             "f64::from_bits(({}).to_bits() & 0x7fff_ffff_ffff_ffff)",
                             argv[0]
                         )
                     }
+                    "is.finite" if argv.len() == 1 => format!("({}).is_finite()", argv[0]),
+                    "is.na" | "is.nan" if argv.len() == 1 => format!("({}).is_nan()", argv[0]),
                     "max" | "pmax" if argv.len() == 2 => format!(
                         "{{ let (__a, __b) = ({}, {}); if __a.is_nan() {{ __a }} else if __b.is_nan() {{ __b }} else if __a > __b {{ __a }} else {{ __b }} }}",
                         argv[0], argv[1]
@@ -517,7 +639,11 @@ pub(crate) fn lower_expr_target_ctx_elide(
                 },
                 TargetLang::C99 => match cname.as_str() {
                     "length" if argv.len() == 1 => format!("((double){}_len)", argv[0]),
+                    "nrow" if argv.len() == 1 => format!("((double){}_nrow)", argv[0]),
+                    "ncol" if argv.len() == 1 => format!("((double){}_ncol)", argv[0]),
                     "abs" if argv.len() == 1 => format!("fabs({})", argv[0]),
+                    "is.finite" if argv.len() == 1 => format!("(isfinite({}) != 0)", argv[0]),
+                    "is.na" | "is.nan" if argv.len() == 1 => format!("(isnan({}) != 0)", argv[0]),
                     "max" | "pmax" if argv.len() == 2 => {
                         format!("((({0}) > ({1})) ? ({0}) : ({1}))", argv[0], argv[1])
                     }
@@ -570,82 +696,5 @@ pub(crate) fn extract_raw_op(
             }
             "+".to_string()
         }
-    }
-}
-
-pub(crate) fn collect_vector_params(
-    prog: &HirProgram,
-    expr_id: ExprId,
-    vecs: &mut BTreeSet<String>,
-) {
-    match &prog.expr(expr_id).kind {
-        HirExprKind::Subset { base, args, .. } => {
-            if let HirExprKind::Ident(name) = &prog.expr(*base).kind {
-                vecs.insert(name.clone());
-            }
-            for a in args {
-                collect_vector_params(prog, *a, vecs);
-            }
-        }
-        HirExprKind::AssignSubset {
-            base, args, value, ..
-        } => {
-            if let HirExprKind::Ident(name) = &prog.expr(*base).kind {
-                vecs.insert(name.clone());
-            }
-            for a in args {
-                collect_vector_params(prog, *a, vecs);
-            }
-            collect_vector_params(prog, *value, vecs);
-        }
-        HirExprKind::Call { callee, args, .. } => {
-            if let HirExprKind::Ident(c) = &prog.expr(*callee).kind
-                && matches!(c.as_str(), "length" | "seq_along")
-                && let Some(first) = args.first().and_then(|a| a.value)
-                && let HirExprKind::Ident(v) = &prog.expr(first).kind
-            {
-                vecs.insert(v.clone());
-            }
-            for a in args {
-                if let Some(v) = a.value {
-                    collect_vector_params(prog, v, vecs);
-                }
-            }
-        }
-        HirExprKind::Assign { value, .. } | HirExprKind::Unary { expr: value, .. } => {
-            collect_vector_params(prog, *value, vecs);
-        }
-        HirExprKind::Binary { lhs, rhs, .. } | HirExprKind::Pipe { lhs, rhs, .. } => {
-            collect_vector_params(prog, *lhs, vecs);
-            collect_vector_params(prog, *rhs, vecs);
-        }
-        HirExprKind::If {
-            cond,
-            then_branch,
-            else_branch,
-        } => {
-            collect_vector_params(prog, *cond, vecs);
-            collect_vector_params(prog, *then_branch, vecs);
-            if let Some(e) = else_branch {
-                collect_vector_params(prog, *e, vecs);
-            }
-        }
-        HirExprKind::For { seq, body, .. } => {
-            collect_vector_params(prog, *seq, vecs);
-            collect_vector_params(prog, *body, vecs);
-        }
-        HirExprKind::While { cond, body } => {
-            collect_vector_params(prog, *cond, vecs);
-            collect_vector_params(prog, *body, vecs);
-        }
-        HirExprKind::Block(stmts) => {
-            for s in stmts {
-                if let HirStmt::Expr(id) = s {
-                    collect_vector_params(prog, *id, vecs);
-                }
-            }
-        }
-        HirExprKind::Return(Some(v)) => collect_vector_params(prog, *v, vecs),
-        _ => {}
     }
 }

@@ -12,6 +12,7 @@ use xr_diagnostic::{DiagnosticIr, Severity, explain_code};
 use xr_pkg::{resolve_r_source_files, verify_s2_d_xr_parity, write_package_d_xr_stub};
 use xr_transpile::{donate_pure_r_target, format_xr_source, transpile_xr_to_pure_r};
 
+use crate::contract_fuzzer::{ContractFuzzReport, fuzz_source_contracts};
 use crate::pkg_check::{check_package_dir, resolve_package_dir};
 use crate::telemetry::{ElidedCallTelemetry, NativeKernelTelemetry, collect_contract_telemetry};
 use crate::{CheckTimings, apply_all_machine_fixes, check_source_in_project};
@@ -34,6 +35,8 @@ pub struct VerifyAutofixReport {
     pub explanations: BTreeMap<String, DiagnosticExplanation>,
     pub native_kernels: Vec<NativeKernelTelemetry>,
     pub elided_call_sites: Vec<ElidedCallTelemetry>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub contract_fuzz: Option<ContractFuzzReport>,
     pub timings: CheckTimings,
 }
 
@@ -70,6 +73,18 @@ pub fn verify_and_autofix_source(
     fix: bool,
     deny_warnings: bool,
 ) -> anyhow::Result<VerifyAutofixReport> {
+    verify_and_autofix_source_with_opts(file, initial_source, write_disk, fix, deny_warnings, false)
+}
+
+/// Applies machine fixes + CST formatting, checks, and optionally runs `--test-contracts` fuzzing.
+pub fn verify_and_autofix_source_with_opts(
+    file: &Path,
+    initial_source: &str,
+    write_disk: bool,
+    fix: bool,
+    deny_warnings: bool,
+    test_contracts: bool,
+) -> anyhow::Result<VerifyAutofixReport> {
     let mut current = initial_source.to_string();
     let mut applied_fixes = 0usize;
     let mut formatted = false;
@@ -92,7 +107,16 @@ pub fn verify_and_autofix_source(
     let (diagnostics, timings) = check_source_in_project(file, &current, 1);
     let telemetry = collect_contract_telemetry(&file.to_string_lossy(), &current);
     let explanations = collect_explanations(&diagnostics);
-    let clean = is_clean(&diagnostics, deny_warnings);
+    let mut clean = is_clean(&diagnostics, deny_warnings);
+    let contract_fuzz = if test_contracts && clean {
+        let fuzz = fuzz_source_contracts(file, &current)?;
+        if !fuzz.silent_holes.is_empty() {
+            clean = false;
+        }
+        Some(fuzz)
+    } else {
+        None
+    };
 
     Ok(VerifyAutofixReport {
         clean,
@@ -103,6 +127,7 @@ pub fn verify_and_autofix_source(
         explanations,
         native_kernels: telemetry.native_kernels,
         elided_call_sites: telemetry.elided_call_sites,
+        contract_fuzz,
         timings,
     })
 }
@@ -112,6 +137,16 @@ pub fn verify_and_autofix_path(
     path: &Path,
     fix: bool,
     deny_warnings: bool,
+) -> anyhow::Result<VerifyAutofixReport> {
+    verify_and_autofix_path_with_opts(path, fix, deny_warnings, false)
+}
+
+/// Runs compound verify + autofix (and optional `--test-contracts` fuzzing) on a file or package.
+pub fn verify_and_autofix_path_with_opts(
+    path: &Path,
+    fix: bool,
+    deny_warnings: bool,
+    test_contracts: bool,
 ) -> anyhow::Result<VerifyAutofixReport> {
     if let Some(pkg_dir) = resolve_package_dir(path) {
         let mut applied_fixes = 0usize;
@@ -133,7 +168,33 @@ pub fn verify_and_autofix_path(
         }
         let rep = check_package_dir(&pkg_dir)?;
         let explanations = collect_explanations(&rep.diagnostics);
-        let clean = is_clean(&rep.diagnostics, deny_warnings);
+        let mut clean = is_clean(&rep.diagnostics, deny_warnings);
+        let mut contract_fuzz = None;
+        if test_contracts
+            && clean
+            && let Ok((files, _)) = resolve_r_source_files(&pkg_dir, None)
+        {
+            let mut merged = ContractFuzzReport {
+                functions_tested: 0,
+                probes_total: 0,
+                probes_passed: 0,
+                silent_holes: Vec::new(),
+            };
+            for rf in files {
+                if let Ok(raw) = fs::read_to_string(&rf)
+                    && let Ok(frep) = fuzz_source_contracts(&rf, &raw)
+                {
+                    merged.functions_tested += frep.functions_tested;
+                    merged.probes_total += frep.probes_total;
+                    merged.probes_passed += frep.probes_passed;
+                    merged.silent_holes.extend(frep.silent_holes);
+                }
+            }
+            if !merged.silent_holes.is_empty() {
+                clean = false;
+            }
+            contract_fuzz = Some(merged);
+        }
         return Ok(VerifyAutofixReport {
             clean,
             applied_fixes,
@@ -143,12 +204,13 @@ pub fn verify_and_autofix_path(
             explanations,
             native_kernels: rep.native_kernels,
             elided_call_sites: rep.elided_call_sites,
+            contract_fuzz,
             timings: rep.timings,
         });
     }
 
     let raw = fs::read_to_string(path)?;
-    verify_and_autofix_source(path, &raw, fix, fix, deny_warnings)
+    verify_and_autofix_source_with_opts(path, &raw, fix, fix, deny_warnings, test_contracts)
 }
 
 pub(crate) fn mcp_verify_and_autofix(args: &Value) -> Result<Value, (i64, String)> {
@@ -163,23 +225,28 @@ pub(crate) fn mcp_verify_and_autofix(args: &Value) -> Result<Value, (i64, String
         .get("deny_warnings")
         .and_then(Value::as_bool)
         .unwrap_or(true);
+    let test_contracts = args
+        .get("test_contracts")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
 
     let target = path_arg.or(file_arg).unwrap_or("buffer.xr");
     let target_path = Path::new(target);
 
     let rep = if let Some(src) = source_arg {
-        verify_and_autofix_source(
+        verify_and_autofix_source_with_opts(
             target_path,
             src,
             write_disk && path_arg.is_some(),
             true,
             deny_warnings,
+            test_contracts,
         )
     } else {
         if path_arg.is_none() && file_arg.is_none() {
             return Err((-32602, "missing 'path' or 'source'".to_string()));
         }
-        verify_and_autofix_path(target_path, true, deny_warnings)
+        verify_and_autofix_path_with_opts(target_path, true, deny_warnings, test_contracts)
     };
 
     match rep {

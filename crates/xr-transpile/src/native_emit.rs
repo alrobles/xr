@@ -39,9 +39,14 @@ pub(crate) fn render_r_wrapper(k: &NativeKernelSpec) -> String {
         format!(", {sig_plain}")
     };
     let name = &k.fn_name;
+    let residual_guard = if k.residual_requires_clauses.is_empty() {
+        String::new()
+    } else {
+        format!("  stopifnot({})\n", k.residual_requires_clauses.join(", "))
+    };
     format!(
         r#"{name} <- function({sig_with_xptr}) {{
-  if (is.null(.xptr) && is.loaded("C_xr_native_{name}_xptr")) {{
+{residual_guard}  if (is.null(.xptr) && is.loaded("C_xr_native_{name}_xptr")) {{
     .xptr <- .Call("C_xr_native_{name}_xptr")
   }}
   if (!is.null(.xptr) && is.loaded("C_xr_native_{name}_invoke")) {{
@@ -74,9 +79,14 @@ pub(crate) fn render_r_wrapper_cran(k: &NativeKernelSpec) -> String {
         format!(", {sig_plain}")
     };
     let name = &k.fn_name;
+    let residual_guard = if k.residual_requires_clauses.is_empty() {
+        String::new()
+    } else {
+        format!("  stopifnot({})\n", k.residual_requires_clauses.join(", "))
+    };
     format!(
         r#"{name} <- function({sig_defaults}) {{
-  if (is.loaded("C_xr_native_{name}_direct")) {{
+{residual_guard}  if (is.loaded("C_xr_native_{name}_direct")) {{
     .xr_res <- .Call("C_xr_native_{name}_direct"{comma_args})
     if (!is.null(.xr_res)) return(.xr_res)
   }}
@@ -103,8 +113,34 @@ pub(crate) fn render_c_shim(kernels: &[NativeKernelSpec]) -> String {
     render_c_shim_for_pkg(kernels, None)
 }
 
+fn cmp_op_c(op: CmpOp) -> &'static str {
+    match op {
+        CmpOp::Lt => "<",
+        CmpOp::Le => "<=",
+        CmpOp::Eq => "==",
+        CmpOp::Ne => "!=",
+        CmpOp::Ge => ">=",
+        CmpOp::Gt => ">",
+    }
+}
+
+fn is_scalar_or_len1(k: &NativeKernelSpec, name: &str) -> bool {
+    k.params.iter().any(|(n, iv)| n == name && !*iv)
+        || (k.params.iter().any(|(n, iv)| n == name && *iv)
+            && k.hoisted_entry_guards
+                .iter()
+                .any(|g| matches!(g, ContractAtom::LenEqConst(lv, 1) if lv == name)))
+}
+
 fn render_hoisted_c_guards(k: &NativeKernelSpec) -> String {
     let mut s = String::new();
+    for sc in &k.proven_finite_scalars {
+        if k.params.iter().any(|(n, iv)| n == sc && !*iv) {
+            s.push_str(&format!(
+                "    if (!R_FINITE(xr_as_scalar_real(s_{sc}))) Rf_error(\"Contract violation: is.finite({sc}) is not TRUE\");\n"
+            ));
+        }
+    }
     for g in &k.hoisted_entry_guards {
         match g {
             ContractAtom::LenEq(a, b) => {
@@ -123,19 +159,82 @@ fn render_hoisted_c_guards(k: &NativeKernelSpec) -> String {
                     ));
                 }
             }
-            ContractAtom::ScalarCmp { var, op, bound }
-                if k.params.iter().any(|(n, iv)| n == var && !*iv) =>
-            {
-                let op_s = match op {
-                    CmpOp::Lt => "<",
-                    CmpOp::Le => "<=",
-                    CmpOp::Eq => "==",
-                    CmpOp::Ne => "!=",
-                    CmpOp::Ge => ">=",
-                    CmpOp::Gt => ">",
-                };
+            ContractAtom::LenEqConst(v, exact_len) => {
+                if k.params.iter().any(|(n, _)| n == v) {
+                    s.push_str(&format!(
+                        "    if (XLENGTH(s_{v}) != {exact_len}) Rf_error(\"Contract violation: length({v}) == {exact_len} is not TRUE\");\n"
+                    ));
+                }
+            }
+            ContractAtom::NoDim(v) => {
+                if k.params.iter().any(|(n, _)| n == v) {
+                    s.push_str(&format!(
+                        "    if (Rf_getAttrib(s_{v}, R_DimSymbol) != R_NilValue) Rf_error(\"Contract violation: is.null(dim({v})) is not TRUE\");\n"
+                    ));
+                }
+            }
+            ContractAtom::LenEqMatDim {
+                vec_var,
+                mat_var,
+                is_ncol,
+            } => {
+                let vec_ok = k.params.iter().any(|(n, v)| n == vec_var && *v);
+                let mat_ok = k.params.iter().any(|(n, v)| n == mat_var && *v);
+                if vec_ok && mat_ok {
+                    let (dim_fn, dim_name) = if *is_ncol {
+                        ("Rf_ncols", "ncol")
+                    } else {
+                        ("Rf_nrows", "nrow")
+                    };
+                    s.push_str(&format!(
+                        "    if (XLENGTH(s_{vec_var}) != (R_xlen_t){dim_fn}(s_{mat_var})) Rf_error(\"Contract violation: length({vec_var}) == {dim_name}({mat_var}) is not TRUE\");\n"
+                    ));
+                }
+            }
+            ContractAtom::MatDimGe {
+                mat_var,
+                is_ncol,
+                min_val,
+            } => {
+                if k.params.iter().any(|(n, v)| n == mat_var && *v) {
+                    let (dim_fn, dim_name) = if *is_ncol {
+                        ("Rf_ncols", "ncol")
+                    } else {
+                        ("Rf_nrows", "nrow")
+                    };
+                    s.push_str(&format!(
+                        "    if ((R_xlen_t){dim_fn}(s_{mat_var}) < {min_val}) Rf_error(\"Contract violation: {dim_name}({mat_var}) >= {min_val} is not TRUE\");\n"
+                    ));
+                }
+            }
+            ContractAtom::MatDimEqConst {
+                mat_var,
+                is_ncol,
+                val,
+            } => {
+                if k.params.iter().any(|(n, v)| n == mat_var && *v) {
+                    let (dim_fn, dim_name) = if *is_ncol {
+                        ("Rf_ncols", "ncol")
+                    } else {
+                        ("Rf_nrows", "nrow")
+                    };
+                    s.push_str(&format!(
+                        "    if ((R_xlen_t){dim_fn}(s_{mat_var}) != {val}) Rf_error(\"Contract violation: {dim_name}({mat_var}) == {val} is not TRUE\");\n"
+                    ));
+                }
+            }
+            ContractAtom::ScalarCmp { var, op, bound } if is_scalar_or_len1(k, var) => {
+                let op_s = cmp_op_c(*op);
                 s.push_str(&format!(
-                    "    if (!(xr_as_scalar_real(s_{var}) {op_s} {bound:?})) Rf_error(\"Contract violation: {var} {op_s} {bound:?} is not TRUE\");\n"
+                    "    if (XLENGTH(s_{var}) < 1 || !(xr_as_scalar_real(s_{var}) {op_s} {bound:?})) Rf_error(\"Contract violation: {var} {op_s} {bound:?} is not TRUE\");\n"
+                ));
+            }
+            ContractAtom::ScalarVarCmp { lhs, op, rhs }
+                if is_scalar_or_len1(k, lhs) && is_scalar_or_len1(k, rhs) =>
+            {
+                let op_s = cmp_op_c(*op);
+                s.push_str(&format!(
+                    "    if (XLENGTH(s_{lhs}) < 1 || XLENGTH(s_{rhs}) < 1 || !(xr_as_scalar_real(s_{lhs}) {op_s} xr_as_scalar_real(s_{rhs}))) Rf_error(\"Contract violation: {lhs} {op_s} {rhs} is not TRUE\");\n"
                 ));
             }
             _ => {}
@@ -208,7 +307,7 @@ static int xr_is_structural_only(SEXP s) {
 static int xr_is_fast_num_sexp(SEXP s) {
     if (OBJECT(s) || IS_S4_OBJECT(s)) return 0;
     int t = TYPEOF(s);
-    if (t != REALSXP && t != INTSXP && t != LGLSXP) return 0;
+    if (t != REALSXP && t != INTSXP) return 0;
     return xr_is_structural_only(s);
 }
 
@@ -217,10 +316,17 @@ static int xr_is_fast_int_sexp(SEXP s) {
     return TYPEOF(s) == INTSXP && xr_is_structural_only(s);
 }
 
+static int xr_is_fast_mat_sexp(SEXP s) {
+    if (OBJECT(s) || IS_S4_OBJECT(s)) return 0;
+    int t = TYPEOF(s);
+    if (t != REALSXP && t != INTSXP) return 0;
+    return Rf_isMatrix(s) && xr_is_structural_only(s);
+}
+
 static int xr_is_fast_scalar_sexp(SEXP s) {
     if (OBJECT(s) || IS_S4_OBJECT(s)) return 0;
     int t = TYPEOF(s);
-    if (t != REALSXP && t != INTSXP && t != LGLSXP) return 0;
+    if (t != REALSXP && t != INTSXP) return 0;
     return XLENGTH(s) == 1 && ATTRIB(s) == R_NilValue;
 }
 
@@ -323,6 +429,18 @@ static double xr_as_scalar_real(SEXP s) {
                     ));
                     call_args.push(format!("p_{p}, l_{p}"));
                 }
+                ParamKind::RealMat => {
+                    c_sig.push(format!(
+                        "const double *{p}_ptr, size_t {p}_nrow, size_t {p}_ncol"
+                    ));
+                    fast_checks.push_str(&format!(
+                        "    if (!xr_is_fast_mat_sexp(s_{p})) return R_NilValue;\n"
+                    ));
+                    vec_extracts.push_str(&format!(
+                        "    SEXP tmp_{p} = R_NilValue;\n    const double *p_{p} = xr_as_real_vec_ro(s_{p}, &tmp_{p}, &nprot);\n    size_t nr_{p} = (size_t)Rf_nrows(s_{p});\n    size_t nc_{p} = (size_t)Rf_ncols(s_{p});\n"
+                    ));
+                    call_args.push(format!("p_{p}, nr_{p}, nc_{p}"));
+                }
                 ParamKind::Scalar => {
                     c_sig.push(format!("double {p}"));
                     fast_checks.push_str(&format!(
@@ -381,12 +499,8 @@ static SEXP xr_native_{name}_impl({impl_sig}) {{
 {fast_checks}{hoisted_guards}    R_xlen_t out_len = (R_xlen_t)({out_len});
 {attrib_block}    int nprot = 1;
     SEXP out = PROTECT(Rf_allocVector(REALSXP, out_len));
-    if (out_len == 0) {{
-        if (attrib_src != R_NilValue) SHALLOW_DUPLICATE_ATTRIB(out, attrib_src);
-        UNPROTECT(nprot);
-        return out;
-    }}
-{vec_extracts}    double *p_out = REAL(out);
+{vec_extracts}    double xr_dummy_out = 0.0;
+    double *p_out = (out_len == 0) ? &xr_dummy_out : REAL(out);
     int rc = fn({call_args}, p_out, (size_t)out_len);
     if (rc == -3) {{
         UNPROTECT(nprot);
@@ -395,6 +509,10 @@ static SEXP xr_native_{name}_impl({impl_sig}) {{
     if (rc == -4) {{
         UNPROTECT(nprot);
         Rf_error("Contract violation: index out of bounds or NA_integer_");
+    }}
+    if (rc == -5) {{
+        UNPROTECT(nprot);
+        Rf_error("Contract violation: vector domain constraint failed");
     }}
     if (rc != 0) {{
         UNPROTECT(nprot);
@@ -471,6 +589,7 @@ pub(crate) fn render_c_fallback(kernels: &[NativeKernelSpec]) -> String {
     );
     for k in kernels {
         let mut c_params = Vec::new();
+        let mut mat_len_binds = String::new();
         for ((p, _), kind) in k.params.iter().zip(k.param_kinds.iter()) {
             match kind {
                 ParamKind::RealVec => {
@@ -479,13 +598,19 @@ pub(crate) fn render_c_fallback(kernels: &[NativeKernelSpec]) -> String {
                 ParamKind::IntVec => {
                     c_params.push(format!("const int32_t *{p}_in, size_t {p}_len"))
                 }
+                ParamKind::RealMat => {
+                    c_params.push(format!(
+                        "const double *{p}_in, size_t {p}_nrow, size_t {p}_ncol"
+                    ));
+                    mat_len_binds.push_str(&format!("    size_t {p}_len = {p}_nrow * {p}_ncol;\n"));
+                }
                 ParamKind::Scalar => c_params.push(format!("double {p}")),
             }
         }
         c_params.push("double *__restrict__ out_out, size_t out_len".to_string());
         let params_s = c_params.join(", ");
         out.push_str(&format!(
-            "int xr_native_{name}({params_s}) {{\n    if (out_len == 0) return 0;\n    if (!out_out) return -1;\n{body}    return 0;\n}}\n\nint xr_native_{name}_unchk({params_s}) {{\n    if (out_len == 0) return 0;\n    if (!out_out) return -1;\n{unchk_body}    return 0;\n}}\n\n",
+            "int xr_native_{name}({params_s}) {{\n    if (out_len > 0 && !out_out) return -1;\n{mat_len_binds}{body}    return 0;\n}}\n\nint xr_native_{name}_unchk({params_s}) {{\n    if (out_len > 0 && !out_out) return -1;\n{mat_len_binds}{unchk_body}    return 0;\n}}\n\n",
             name = k.fn_name,
             body = k.c_body,
             unchk_body = k.c_unchk_body,

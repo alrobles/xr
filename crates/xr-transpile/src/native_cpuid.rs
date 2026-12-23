@@ -107,13 +107,17 @@ fn xr_twosum_add(s: &mut f64, c: &mut f64, v: f64) {
 
 unsafe extern "C" {
     fn exp(x: f64) -> f64;
+    fn expm1(x: f64) -> f64;
     fn log(x: f64) -> f64;
     fn log1p(x: f64) -> f64;
+    fn lgamma(x: f64) -> f64;
     fn sqrt(x: f64) -> f64;
     fn fabs(x: f64) -> f64;
     fn sin(x: f64) -> f64;
     fn cos(x: f64) -> f64;
     fn tanh(x: f64) -> f64;
+    fn atan2(y: f64, x: f64) -> f64;
+    fn hypot(x: f64, y: f64) -> f64;
     fn pow(x: f64, y: f64) -> f64;
 }
 
@@ -141,6 +145,15 @@ pub(crate) fn render_rust_kernels_multiversion(kernels: &[NativeKernelSpec]) -> 
                         "    let {p}_in: &[i32] = unsafe {{ core::slice::from_raw_parts({p}_ptr, {p}_len) }};\n"
                     ));
                 }
+                ParamKind::RealMat => {
+                    c_params.push(format!(
+                        "{p}_ptr: *const f64, {p}_nrow: usize, {p}_ncol: usize"
+                    ));
+                    fwd_args.push(format!("{p}_ptr, {p}_nrow, {p}_ncol"));
+                    slice_binds.push_str(&format!(
+                        "    let {p}_len: usize = {p}_nrow * {p}_ncol;\n    let {p}_in: &[f64] = unsafe {{ core::slice::from_raw_parts({p}_ptr, {p}_len) }};\n"
+                    ));
+                }
                 ParamKind::Scalar => {
                     c_params.push(format!("{p}: f64"));
                     fwd_args.push(p.clone());
@@ -157,9 +170,8 @@ pub(crate) fn render_rust_kernels_multiversion(kernels: &[NativeKernelSpec]) -> 
             out.push_str(&format!(
                 r#"#[inline(always)]
 unsafe fn xr_kbody_{sym}({params_s}) -> i32 {{
-    if out_len == 0 {{ return 0; }}
-    if out_ptr.is_null() {{ return -1; }}
-{slice_binds}    let out_out: &mut [f64] = unsafe {{ core::slice::from_raw_parts_mut(out_ptr, out_len) }};
+    if out_len > 0 && out_ptr.is_null() {{ return -1; }}
+{slice_binds}    let out_out: &mut [f64] = if out_len == 0 {{ &mut [] }} else {{ unsafe {{ core::slice::from_raw_parts_mut(out_ptr, out_len) }} }};
 {body}    0
 }}
 

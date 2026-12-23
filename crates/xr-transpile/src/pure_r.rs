@@ -295,6 +295,42 @@ pub(crate) fn collect_fn_synthesized_stopifnot_clauses(
     for p in params {
         if let Some(ref ty) = p.ty {
             let resolved = resolve_alias(ty, type_aliases, 0);
+            let mut push_clause = |cl: String| {
+                if !existing_norm.contains(&normalize_ws(&cl))
+                    && !new_clauses
+                        .iter()
+                        .any(|c| normalize_ws(c) == normalize_ws(&cl))
+                {
+                    new_clauses.push(cl);
+                }
+            };
+            match &resolved {
+                HirTypeExpr::Named { name, args, .. } if name == "Matrix" => {
+                    push_clause(format!("is.matrix({})", p.name));
+                    let _ = args;
+                }
+                HirTypeExpr::Named { name, .. } if name == "Function" => {
+                    push_clause(format!("is.function({})", p.name));
+                }
+                HirTypeExpr::DataFrame { fields, .. } => {
+                    push_clause(format!("is.data.frame({})", p.name));
+                    if !fields.is_empty() {
+                        let cols: Vec<String> =
+                            fields.iter().map(|(f, _, _)| format!("\"{f}\"")).collect();
+                        push_clause(format!(
+                            "all(c({}) %in% names({}))",
+                            cols.join(", "),
+                            p.name
+                        ));
+                    }
+                }
+                _ => {}
+            }
+            if is_integer_type(&resolved) {
+                push_clause(format!("is.integer({})", p.name));
+            } else if is_logical_type(&resolved) {
+                push_clause(format!("is.logical({})", p.name));
+            }
             if has_finite_refinement(&resolved) {
                 let atom = ContractAtom::AllFinite(p.name.clone());
                 let clause = format!("all(is.finite({}))", p.name);
@@ -412,6 +448,26 @@ fn resolve_alias(
         return resolve_alias(target, aliases, depth + 1);
     }
     ty.clone()
+}
+
+fn is_integer_type(ty: &HirTypeExpr) -> bool {
+    match ty {
+        HirTypeExpr::Named { name, .. } => name == "Integer",
+        HirTypeExpr::Finite { inner, .. } | HirTypeExpr::NoNa { inner, .. } => {
+            is_integer_type(inner)
+        }
+        _ => false,
+    }
+}
+
+fn is_logical_type(ty: &HirTypeExpr) -> bool {
+    match ty {
+        HirTypeExpr::Named { name, .. } => name == "Logical",
+        HirTypeExpr::Finite { inner, .. } | HirTypeExpr::NoNa { inner, .. } => {
+            is_logical_type(inner)
+        }
+        _ => false,
+    }
 }
 
 fn has_finite_refinement(ty: &HirTypeExpr) -> bool {

@@ -5,11 +5,10 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use xr_syntax::TextRange;
 
+use crate::closure_elision::{expr_is_finite, parse_lit_f64};
 use crate::contract_solver::{DimUf, certify_native_kernel};
 use crate::contracts_ir::{CmpOp, ContractAtom, FnContracts, FpMode, KernelProofCert};
-use crate::hir::{
-    ExprId, HirExprKind, HirLitKind, HirParam, HirProgram, HirStmt, HirTypeExpr, HirUnOp,
-};
+use crate::hir::{ExprId, HirExprKind, HirLitKind, HirParam, HirProgram, HirStmt, HirTypeExpr};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ElidedCallSite {
@@ -52,16 +51,20 @@ pub fn classify_kernel_guard_tier(cert: &KernelProofCert) -> (&'static str, bool
 }
 
 #[derive(Clone, Default)]
-struct CallerFacts {
-    finite: bool,
-    no_na: bool,
-    is_int: bool,
-    min_len: Option<i64>,
-    elem_range_len_of: Option<String>,
-    scalar_cmps: Vec<(CmpOp, f64)>,
+pub(crate) struct CallerFacts {
+    pub(crate) finite: bool,
+    pub(crate) no_na: bool,
+    pub(crate) is_int: bool,
+    pub(crate) no_dim: bool,
+    pub(crate) min_len: Option<i64>,
+    pub(crate) len_const: Option<i64>,
+    pub(crate) elem_range_len_of: Option<String>,
+    pub(crate) scalar_cmps: Vec<(CmpOp, f64)>,
+    pub(crate) elem_scalar_cmps: Vec<(CmpOp, f64)>,
+    pub(crate) elem_vec_cmps: Vec<(CmpOp, String)>,
 }
 
-struct FnSummary {
+pub(crate) struct FnSummary {
     params: Vec<HirParam>,
     contracts: FnContracts,
     cert: Option<KernelProofCert>,
@@ -218,6 +221,30 @@ fn seed_caller_contracts(
                 let f = facts.entry(v.clone()).or_default();
                 f.min_len = Some(f.min_len.map_or(*k, |prev| prev.max(*k)));
             }
+            ContractAtom::LenEqConst(v, k) => {
+                facts.entry(v.clone()).or_default().len_const = Some(*k);
+            }
+            ContractAtom::NoDim(v) => {
+                facts.entry(v.clone()).or_default().no_dim = true;
+            }
+            ContractAtom::ElemScalarCmp { vec_var, op, bound } => {
+                facts
+                    .entry(vec_var.clone())
+                    .or_default()
+                    .elem_scalar_cmps
+                    .push((*op, *bound));
+            }
+            ContractAtom::ElemVecCmp {
+                lhs_vec,
+                op,
+                rhs_vec,
+            } => {
+                facts
+                    .entry(lhs_vec.clone())
+                    .or_default()
+                    .elem_vec_cmps
+                    .push((*op, rhs_vec.clone()));
+            }
             ContractAtom::ElemRange {
                 vec_var,
                 hi_len_of: Some(tbl),
@@ -241,7 +268,7 @@ fn seed_caller_contracts(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn walk_expr(
+pub(crate) fn walk_expr(
     prog: &HirProgram,
     source: &str,
     eid: ExprId,
@@ -506,19 +533,36 @@ fn walk_expr(
                 out,
             );
         }
+        HirExprKind::Function { params, body, .. } => {
+            crate::closure_elision::walk_nested_closure(
+                prog,
+                source,
+                params,
+                *body,
+                caller_fn,
+                summaries,
+                uf,
+                facts,
+                len_scalars,
+                out,
+            );
+        }
         _ => {}
     }
 }
 
 fn can_elide_call(
     prog: &HirProgram,
-    source: &str,
+    _source: &str,
     sum: &FnSummary,
     cert: &KernelProofCert,
     args: &[crate::hir::HirCallArg],
     uf: &mut DimUf,
     facts: &BTreeMap<String, CallerFacts>,
 ) -> bool {
+    if !cert.residual_requires_clauses.is_empty() {
+        return false;
+    }
     let mut mapped: BTreeMap<String, ExprId> = BTreeMap::new();
     for (idx, p) in sum.params.iter().enumerate() {
         if let Some(a_eid) = map_arg_for_param(sum, args, idx) {
@@ -528,9 +572,33 @@ fn can_elide_call(
         }
     }
 
-    for fp in &cert.proven_finite_params {
+    let mut finite_targets: Vec<&String> = Vec::new();
+    if cert.fused_finite_check_vecs.is_empty() && cert.pre_scan_finite_check_vecs.is_empty() {
+        for fp in &cert.proven_finite_params {
+            let is_scalar_or_small = cert.proven_finite_scalars.contains(fp)
+                || cert
+                    .hoisted_entry_guards
+                    .iter()
+                    .any(|g| matches!(g, ContractAtom::LenEqConst(v, k) if v == fp && *k <= 64));
+            if !is_scalar_or_small {
+                finite_targets.push(fp);
+            }
+        }
+    } else {
+        finite_targets.extend(cert.fused_finite_check_vecs.iter());
+        for pv in &cert.pre_scan_finite_check_vecs {
+            let is_small_const = cert
+                .hoisted_entry_guards
+                .iter()
+                .any(|g| matches!(g, ContractAtom::LenEqConst(v, k) if v == pv && *k <= 64));
+            if !is_small_const {
+                finite_targets.push(pv);
+            }
+        }
+    }
+    for fp in finite_targets {
         if let Some(&arg_eid) = mapped.get(fp)
-            && !expr_is_finite(prog, source, arg_eid, summaries_from_facts(facts), facts)
+            && !expr_is_finite(prog, _source, arg_eid, summaries_from_facts(facts), facts)
         {
             return false;
         }
@@ -555,35 +623,6 @@ fn can_elide_call(
         .chain(sum.contracts.soft_requires.iter())
     {
         match atom {
-            ContractAtom::LenEq(pa, pb) => {
-                let (Some(&ea), Some(&eb)) = (mapped.get(pa), mapped.get(pb)) else {
-                    return false;
-                };
-                let (HirExprKind::Ident(va), HirExprKind::Ident(vb)) =
-                    (&prog.expr(ea).kind, &prog.expr(eb).kind)
-                else {
-                    return false;
-                };
-                if va != vb && !uf.same(va, vb) {
-                    return false;
-                }
-            }
-            ContractAtom::LenGe(pv, min_k) => {
-                let Some(&ea) = mapped.get(pv) else {
-                    return false;
-                };
-                let ok = match &prog.expr(ea).kind {
-                    HirExprKind::Ident(v) => facts
-                        .get(v)
-                        .and_then(|f| f.min_len)
-                        .is_some_and(|ml| ml >= *min_k),
-                    HirExprKind::Literal(_) => *min_k <= 1,
-                    _ => false,
-                };
-                if !ok {
-                    return false;
-                }
-            }
             ContractAtom::ElemRange {
                 vec_var,
                 hi_len_of: Some(tbl_p),
@@ -601,28 +640,47 @@ fn can_elide_call(
                     return false;
                 }
             }
-            ContractAtom::ScalarCmp { var, op, bound } => {
-                let Some(&ea) = mapped.get(var) else {
-                    continue;
+            ContractAtom::ElemScalarCmp { vec_var, op, bound } => {
+                let Some(&ea) = mapped.get(vec_var) else {
+                    return false;
                 };
-                if let Some(val) = parse_lit_f64(prog, source, ea) {
-                    if !cmp_holds(val, *op, *bound) {
-                        return false;
-                    }
-                } else if let HirExprKind::Ident(v) = &prog.expr(ea).kind {
-                    let holds = facts.get(v).is_some_and(|f| {
-                        f.scalar_cmps
-                            .iter()
-                            .any(|(cop, cb)| *cop == *op && (*cb - *bound).abs() < 1e-12)
-                    });
-                    if !holds {
-                        return false;
-                    }
-                } else {
+                let HirExprKind::Ident(vv) = &prog.expr(ea).kind else {
+                    return false;
+                };
+                let holds = facts.get(vv).is_some_and(|f| {
+                    f.elem_scalar_cmps
+                        .iter()
+                        .any(|(cop, cb)| *cop == *op && (*cb - *bound).abs() < 1e-12)
+                });
+                if !holds {
                     return false;
                 }
             }
-            _ => {}
+            ContractAtom::ElemVecCmp {
+                lhs_vec,
+                op,
+                rhs_vec,
+            } => {
+                let (Some(&el), Some(&er)) = (mapped.get(lhs_vec), mapped.get(rhs_vec)) else {
+                    return false;
+                };
+                let (HirExprKind::Ident(lv), HirExprKind::Ident(rv)) =
+                    (&prog.expr(el).kind, &prog.expr(er).kind)
+                else {
+                    return false;
+                };
+                let holds = facts.get(lv).is_some_and(|f| {
+                    f.elem_vec_cmps
+                        .iter()
+                        .any(|(cop, cr)| *cop == *op && cr == rv)
+                });
+                if !holds {
+                    return false;
+                }
+            }
+            _ => {
+                let _ = uf;
+            }
         }
     }
     true
@@ -630,30 +688,6 @@ fn can_elide_call(
 
 fn summaries_from_facts(_facts: &BTreeMap<String, CallerFacts>) -> bool {
     false
-}
-
-fn expr_is_finite(
-    prog: &HirProgram,
-    source: &str,
-    eid: ExprId,
-    _unused: bool,
-    facts: &BTreeMap<String, CallerFacts>,
-) -> bool {
-    match &prog.expr(eid).kind {
-        HirExprKind::Ident(v) => facts.get(v).is_some_and(|f| f.finite),
-        HirExprKind::Literal(
-            HirLitKind::Int { is_na: false }
-            | HirLitKind::Double {
-                is_na_or_nan: false,
-                is_inf: false,
-            },
-        ) => true,
-        HirExprKind::Unary {
-            op: HirUnOp::Neg,
-            expr,
-        } => parse_lit_f64(prog, source, *expr).is_some(),
-        _ => false,
-    }
 }
 
 fn map_arg_for_param(
@@ -679,43 +713,7 @@ fn map_arg_for_param(
     None
 }
 
-fn parse_lit_f64(prog: &HirProgram, source: &str, eid: ExprId) -> Option<f64> {
-    match &prog.expr(eid).kind {
-        HirExprKind::Literal(
-            HirLitKind::Int { is_na: false }
-            | HirLitKind::Double {
-                is_na_or_nan: false,
-                is_inf: false,
-            },
-        ) => {
-            let r = prog.expr(eid).range;
-            source
-                .get(usize::from(r.start())..usize::from(r.end()))?
-                .trim()
-                .trim_end_matches('L')
-                .parse::<f64>()
-                .ok()
-        }
-        HirExprKind::Unary {
-            op: HirUnOp::Neg,
-            expr,
-        } => parse_lit_f64(prog, source, *expr).map(|v| -v),
-        _ => None,
-    }
-}
-
-fn cmp_holds(val: f64, op: CmpOp, bound: f64) -> bool {
-    match op {
-        CmpOp::Lt => val < bound,
-        CmpOp::Le => val <= bound,
-        CmpOp::Eq => (val - bound).abs() < 1e-12,
-        CmpOp::Ne => (val - bound).abs() >= 1e-12,
-        CmpOp::Ge => val >= bound,
-        CmpOp::Gt => val > bound,
-    }
-}
-
-fn type_is_finite(ty: &HirTypeExpr) -> bool {
+pub(crate) fn type_is_finite(ty: &HirTypeExpr) -> bool {
     match ty {
         HirTypeExpr::Finite { .. } => true,
         HirTypeExpr::NoNa { inner, .. } => type_is_finite(inner),
@@ -726,7 +724,7 @@ fn type_is_finite(ty: &HirTypeExpr) -> bool {
     }
 }
 
-fn type_is_nona(ty: &HirTypeExpr) -> bool {
+pub(crate) fn type_is_nona(ty: &HirTypeExpr) -> bool {
     match ty {
         HirTypeExpr::NoNa { .. } => true,
         HirTypeExpr::Named { name, args, .. } if name == "Matrix" => args.iter().any(type_is_nona),
@@ -734,7 +732,7 @@ fn type_is_nona(ty: &HirTypeExpr) -> bool {
     }
 }
 
-fn type_is_int(ty: &HirTypeExpr) -> bool {
+pub(crate) fn type_is_int(ty: &HirTypeExpr) -> bool {
     match ty {
         HirTypeExpr::Named { name, .. } => name == "Integer",
         HirTypeExpr::Finite { inner, .. } | HirTypeExpr::NoNa { inner, .. } => type_is_int(inner),

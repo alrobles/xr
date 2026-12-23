@@ -2140,7 +2140,7 @@ dependencies = [
 
 [[package]]
 name = "xr-cli"
-version = "0.4.1"
+version = "0.5.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -2160,7 +2160,7 @@ dependencies = [
 
 [[package]]
 name = "xr-diagnostic"
-version = "0.4.1"
+version = "0.5.0"
 dependencies = [
  "annotate-snippets",
  "insta",
@@ -2175,7 +2175,7 @@ dependencies = [
 
 [[package]]
 name = "xr-hir"
-version = "0.4.1"
+version = "0.5.0"
 dependencies = [
  "bumpalo",
  "xr-syntax",
@@ -2183,7 +2183,7 @@ dependencies = [
 
 [[package]]
 name = "xr-mcp"
-version = "0.4.1"
+version = "0.5.0"
 dependencies = [
  "anyhow",
  "jsonschema",
@@ -2201,7 +2201,7 @@ dependencies = [
 
 [[package]]
 name = "xr-oracle-harness"
-version = "0.4.1"
+version = "0.5.0"
 dependencies = [
  "anyhow",
  "tempfile",
@@ -2216,7 +2216,7 @@ dependencies = [
 
 [[package]]
 name = "xr-pkg"
-version = "0.4.1"
+version = "0.5.0"
 dependencies = [
  "anyhow",
  "ed25519-dalek",
@@ -2239,7 +2239,7 @@ dependencies = [
 
 [[package]]
 name = "xr-stubgen"
-version = "0.4.1"
+version = "0.5.0"
 dependencies = [
  "anyhow",
  "hex",
@@ -2254,7 +2254,7 @@ dependencies = [
 
 [[package]]
 name = "xr-syntax"
-version = "0.4.1"
+version = "0.5.0"
 dependencies = [
  "air_r_factory",
  "air_r_parser",
@@ -2265,7 +2265,7 @@ dependencies = [
 
 [[package]]
 name = "xr-transpile"
-version = "0.4.1"
+version = "0.5.0"
 dependencies = [
  "anyhow",
  "hex",
@@ -2284,7 +2284,7 @@ dependencies = [
 
 [[package]]
 name = "xr-types"
-version = "0.4.1"
+version = "0.5.0"
 dependencies = [
  "jsonschema",
  "rustc-hash 2.1.4",
@@ -2297,7 +2297,7 @@ dependencies = [
 
 [[package]]
 name = "xr-worker"
-version = "0.4.1"
+version = "0.5.0"
 dependencies = [
  "anyhow",
  "hex",

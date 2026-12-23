@@ -61,6 +61,17 @@ impl DimUf {
         self.parent.push(id);
         self.names.insert(var.to_string(), id);
     }
+
+    pub(crate) fn clone_without(&self, excluded: &BTreeSet<String>) -> Self {
+        let mut cloned = Self {
+            parent: self.parent.clone(),
+            names: self.names.clone(),
+        };
+        for ex in excluded {
+            cloned.detach(ex);
+        }
+        cloned
+    }
 }
 
 #[derive(Default, Clone)]
@@ -167,7 +178,17 @@ pub fn certify_native_kernel(prog: &HirProgram, fn_id: ExprId) -> KernelProofCer
                 } else {
                     cert.pre_scan_finite_check_vecs.insert(name.clone());
                 }
+            } else if params.iter().any(|p| &p.name == name) && !all_vec_params.contains(name) {
+                cert.proven_finite_scalars.insert(name.clone());
             }
+        }
+    }
+
+    for raw_cl in &contracts.raw_requires_clauses {
+        let mut parsed_atoms = Vec::new();
+        crate::lower_contracts::parse_text_contract_clauses(raw_cl, &mut parsed_atoms);
+        if parsed_atoms.is_empty() {
+            cert.residual_requires_clauses.push(raw_cl.clone());
         }
     }
 
@@ -187,6 +208,11 @@ fn apply_type_facts(ty: &HirTypeExpr, vf: &mut VarFacts) {
         }
         HirTypeExpr::Named { name, .. } if name == "Integer" => {
             vf.is_int = true;
+        }
+        HirTypeExpr::Named { name, args, .. } if name == "Matrix" => {
+            if let Some(inner) = args.first() {
+                apply_type_facts(inner, vf);
+            }
         }
         _ => {}
     }
@@ -227,11 +253,25 @@ fn apply_contract_atoms(
                     schedule: GuardSchedule::HoistedPreScan,
                 });
             }
-            ContractAtom::LenGe(_, _) | ContractAtom::ScalarCmp { .. } => {
+            ContractAtom::LenGe(_, _)
+            | ContractAtom::LenEqConst(_, _)
+            | ContractAtom::LenEqMatDim { .. }
+            | ContractAtom::MatDimGe { .. }
+            | ContractAtom::MatDimEqConst { .. }
+            | ContractAtom::NoDim(_)
+            | ContractAtom::ScalarCmp { .. }
+            | ContractAtom::ScalarVarCmp { .. } => {
                 cert.hoisted_entry_guards.push(atom.clone());
                 cert.scheduled_guards.push(ScheduledGuard {
                     atom: atom.clone(),
                     schedule: GuardSchedule::HoistedPreScan,
+                });
+            }
+            ContractAtom::ElemScalarCmp { .. } | ContractAtom::ElemVecCmp { .. } => {
+                cert.domain_elem_guards.push(atom.clone());
+                cert.scheduled_guards.push(ScheduledGuard {
+                    atom: atom.clone(),
+                    schedule: GuardSchedule::FusedSimdEpilogue,
                 });
             }
             ContractAtom::ElemRange {
@@ -246,7 +286,8 @@ fn apply_contract_atoms(
                     schedule: GuardSchedule::ClampedGather,
                 });
             }
-            ContractAtom::IsNumeric(_) | ContractAtom::IsDouble(_) => {}
+            ContractAtom::IsNumeric(_) | ContractAtom::IsDouble(_) | ContractAtom::NotObject(_) => {
+            }
         }
     }
 }
@@ -411,7 +452,7 @@ fn collect_all_vec_uses(prog: &HirProgram, eid: ExprId, out: &mut BTreeSet<Strin
         }
         HirExprKind::Call { callee, args, .. } => {
             if let HirExprKind::Ident(c) = &prog.expr(*callee).kind
-                && matches!(c.as_str(), "length" | "seq_along")
+                && matches!(c.as_str(), "length" | "seq_along" | "nrow" | "ncol")
                 && let Some(first) = args.first().and_then(|a| a.value)
                 && let HirExprKind::Ident(v) = &prog.expr(first).kind
             {

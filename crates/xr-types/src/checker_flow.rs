@@ -94,7 +94,17 @@ impl<'a> Checker<'a> {
                     };
                     (v.as_str(), refined)
                 }
-                ContractAtom::LenEq(_, _) | ContractAtom::LenGe(_, _) => continue,
+                ContractAtom::LenEq(_, _)
+                | ContractAtom::LenGe(_, _)
+                | ContractAtom::LenEqConst(_, _)
+                | ContractAtom::LenEqMatDim { .. }
+                | ContractAtom::MatDimGe { .. }
+                | ContractAtom::MatDimEqConst { .. }
+                | ContractAtom::NoDim(_)
+                | ContractAtom::NotObject(_)
+                | ContractAtom::ScalarVarCmp { .. }
+                | ContractAtom::ElemScalarCmp { .. }
+                | ContractAtom::ElemVecCmp { .. } => continue,
             };
             if self.env.contains_key(var) {
                 self.env.insert(var.to_string(), next_ty);

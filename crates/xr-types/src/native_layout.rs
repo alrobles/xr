@@ -103,7 +103,7 @@ fn is_param_length_call(
     let HirExprKind::Ident(cname) = &checker.prog.expr(*callee).kind else {
         return false;
     };
-    cname == "length"
+    matches!(cname.as_str(), "length" | "nrow" | "ncol")
         && args.first().and_then(|a| a.value).is_some_and(|v| {
             matches!(&checker.prog.expr(v).kind, HirExprKind::Ident(p) if param_names.contains(p))
         })
@@ -134,7 +134,19 @@ fn alloc_len_matches_param(
     if is_param_length_call(checker, arg0, param_names) {
         return true;
     }
-    matches!(&checker.prog.expr(arg0).kind, HirExprKind::Ident(v) if len_aliases.contains(v))
+    if matches!(&checker.prog.expr(arg0).kind, HirExprKind::Ident(v) if len_aliases.contains(v)) {
+        return true;
+    }
+    let r = checker.prog.expr(arg0).range;
+    if let Some(raw) = checker
+        .source
+        .get(usize::from(r.start())..usize::from(r.end()))
+        && let Ok(k) = raw.trim().trim_end_matches('L').parse::<usize>()
+        && (1..=64).contains(&k)
+    {
+        return true;
+    }
+    false
 }
 
 fn is_param_bounded_for_seq(
@@ -271,9 +283,15 @@ fn scan_no_std_stmts(
             let valid_lhs = if let HirExprKind::Ident(name) = &checker.prog.expr(base).kind
                 && out_buf.is_some_and(|ob| ob == name)
                 && args.len() == 1
-                && let Some(lv) = loop_var
             {
-                matches!(&checker.prog.expr(args[0]).kind, HirExprKind::Ident(v) if v == lv)
+                let is_loop_idx = loop_var.is_some_and(|lv| {
+                    matches!(&checker.prog.expr(args[0]).kind, HirExprKind::Ident(v) if v == lv)
+                });
+                let is_const_slot = matches!(
+                    &checker.prog.expr(args[0]).kind,
+                    HirExprKind::Literal(xr_hir::HirLitKind::Int { is_na: false })
+                );
+                is_loop_idx || is_const_slot
             } else {
                 false
             };

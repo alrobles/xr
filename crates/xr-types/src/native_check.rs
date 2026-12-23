@@ -28,13 +28,19 @@ const ALLOWED_NATIVE_INTRINSICS: &[&str] = &[
     "pmin",
     "pmax",
     "exp",
+    "expm1",
     "log",
     "log1p",
+    "lgamma",
     "sqrt",
     "abs",
     "sin",
     "cos",
     "tanh",
+    "atan2",
+    "hypot",
+    "nrow",
+    "ncol",
     "return",
     "stopifnot",
     "all",
@@ -65,10 +71,14 @@ const FORBIDDEN_NATIVE_CALLS: &[&str] = &[
 ];
 
 fn is_static_native_numeric_type(ty: &XrType) -> bool {
-    matches!(
-        ty,
-        XrType::Numeric(_) | XrType::Integer(_) | XrType::Logical(_)
-    )
+    match ty {
+        XrType::Numeric(_) | XrType::Integer(_) | XrType::Logical(_) => true,
+        XrType::Matrix(inner) => matches!(
+            inner.as_ref(),
+            XrType::Numeric(_) | XrType::Integer(_) | XrType::Logical(_)
+        ),
+        _ => false,
+    }
 }
 
 pub(crate) fn emit_xr0405(

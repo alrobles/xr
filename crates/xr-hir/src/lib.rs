@@ -1,5 +1,6 @@
 //! Linear `O(N)` HIR arena backed by `bumpalo` consuming `&xr_syntax::RSyntaxNode`.
 
+pub mod closure_elision;
 pub mod contract_solver;
 pub mod contracts_ir;
 pub mod ensures_chain;
