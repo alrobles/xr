@@ -196,18 +196,22 @@ logsumexp_2pass <- function(x: Numeric!finite): Numeric {
         String::from_utf8_lossy(&inst.stderr)
     );
 
-    let verify = Command::new("Rscript")
-        .args([
-            "--vanilla",
-            "-e",
-            &format!(
-                r#"
-library(sciv050, lib.loc = {rlib:?})
+    let rlib_r = rlib.to_string_lossy().replace('\\', "/");
+    let verify_script = tmp.path().join("verify_v050.R");
+    fs::write(
+        &verify_script,
+        format!(
+            r#"
+.libPaths(c("{rlib_r}", .libPaths()))
+library(sciv050)
+cat("STEP1_LIB\n"); flush.console()
 stopifnot(.Call("C_xr_native_backend_kind", PACKAGE = "sciv050") != "c99-fallback")
+cat("STEP2_BACKEND\n"); flush.console()
 Q <- matrix(c(1.0, 2.0, 3.0, 4.0, 5.0, 6.0), nrow = 3L, ncol = 2L)
 y <- c(1.0, 2.0, 3.0)
 th <- c(0.5, 1.0)
 vg <- mat_quad_val_grad(Q, y, th)
+cat("STEP3_MAT\n"); flush.console()
 rmean <- rowMeans(Q)
 d <- th[1L] + th[2L] * rmean - y
 exp_vg <- c(0.5 * sum(d * d), sum(d), sum(d * rmean))
@@ -219,18 +223,24 @@ err_len_y <- tryCatch({{ mat_quad_val_grad(Q, c(1.0, 2.0), th); "" }}, error = f
 stopifnot(nzchar(err_len_y))
 err_len_th <- tryCatch({{ mat_quad_val_grad(Q, y, c(0.5)); "" }}, error = function(e) conditionMessage(e))
 stopifnot(nzchar(err_len_th))
+cat("STEP4_ERR\n"); flush.console()
 lse <- logsumexp_2pass(c(-1000.0, -999.0, -1001.0))
 stopifnot(abs(lse - (-999.0 + log(exp(-1.0) + 1.0 + exp(-2.0)))) < 1e-12)
 cat("V050_SCI_OK\n")
 "#,
-                rlib = rlib
-            ),
-        ])
+        ),
+    )
+    .unwrap();
+
+    let verify = Command::new("Rscript")
+        .arg("--vanilla")
+        .arg(&verify_script)
         .output()
         .expect("run Rscript verify");
     assert!(
         verify.status.success(),
-        "R verification failed:\n{}\n{}",
+        "R verification failed (status={:?}):\nstdout={}\nstderr={}",
+        verify.status,
         String::from_utf8_lossy(&verify.stdout),
         String::from_utf8_lossy(&verify.stderr)
     );
