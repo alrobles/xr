@@ -250,6 +250,7 @@ pub(crate) fn render_c_shim_for_pkg(
     let mut out = String::from(
         r#"#include <R.h>
 #include <Rinternals.h>
+#include <Rversion.h>
 #include <R_ext/Rdynload.h>
 #include <R_ext/Visibility.h>
 #include <stdint.h>
@@ -296,6 +297,28 @@ SEXP C_xr_native_select_simd_tier(SEXP s_req) {
 
 static void xr_native_noop_fin(SEXP xptr) { (void)xptr; }
 
+#if defined(R_VERSION) && R_VERSION >= R_Version(4, 5, 0)
+static SEXP xr_check_structural_attr_cb(SEXP tag, SEXP val, void *data) {
+    (void)val;
+    if (tag != R_DimSymbol && tag != R_DimNamesSymbol && tag != R_NamesSymbol) {
+        *(int *)data = 0;
+        return tag;
+    }
+    return NULL;
+}
+static int xr_has_any_attrib(SEXP s) {
+    return ANY_ATTRIB(s) != 0;
+}
+static int xr_is_structural_only(SEXP s) {
+    if (!ANY_ATTRIB(s)) return 1;
+    int ok = 1;
+    R_mapAttrib(s, xr_check_structural_attr_cb, &ok);
+    return ok;
+}
+#else
+static int xr_has_any_attrib(SEXP s) {
+    return ATTRIB(s) != R_NilValue;
+}
 static int xr_is_structural_only(SEXP s) {
     for (SEXP a = ATTRIB(s); a != R_NilValue; a = CDR(a)) {
         SEXP tag = TAG(a);
@@ -303,31 +326,32 @@ static int xr_is_structural_only(SEXP s) {
     }
     return 1;
 }
+#endif
 
 static int xr_is_fast_num_sexp(SEXP s) {
-    if (OBJECT(s) || IS_S4_OBJECT(s)) return 0;
+    if (Rf_isObject(s) || Rf_isS4(s)) return 0;
     int t = TYPEOF(s);
     if (t != REALSXP && t != INTSXP) return 0;
     return xr_is_structural_only(s);
 }
 
 static int xr_is_fast_int_sexp(SEXP s) {
-    if (OBJECT(s) || IS_S4_OBJECT(s)) return 0;
+    if (Rf_isObject(s) || Rf_isS4(s)) return 0;
     return TYPEOF(s) == INTSXP && xr_is_structural_only(s);
 }
 
 static int xr_is_fast_mat_sexp(SEXP s) {
-    if (OBJECT(s) || IS_S4_OBJECT(s)) return 0;
+    if (Rf_isObject(s) || Rf_isS4(s)) return 0;
     int t = TYPEOF(s);
     if (t != REALSXP && t != INTSXP) return 0;
     return Rf_isMatrix(s) && xr_is_structural_only(s);
 }
 
 static int xr_is_fast_scalar_sexp(SEXP s) {
-    if (OBJECT(s) || IS_S4_OBJECT(s)) return 0;
+    if (Rf_isObject(s) || Rf_isS4(s)) return 0;
     int t = TYPEOF(s);
     if (t != REALSXP && t != INTSXP) return 0;
-    return XLENGTH(s) == 1 && ATTRIB(s) == R_NilValue;
+    return XLENGTH(s) == 1 && !xr_has_any_attrib(s);
 }
 
 static SEXP xr_check_conformable_and_pick_attrib(int nvecs, const SEXP *vecs, R_xlen_t out_len, int *should_bounce) {
@@ -349,7 +373,7 @@ static SEXP xr_check_conformable_and_pick_attrib(int nvecs, const SEXP *vecs, R_
                     if (d1[k] != d2[k]) Rf_error("non-conformable arrays");
                 }
             }
-        } else if (names_src == R_NilValue && XLENGTH(v) == out_len && ATTRIB(v) != R_NilValue) {
+        } else if (names_src == R_NilValue && XLENGTH(v) == out_len && xr_has_any_attrib(v)) {
             names_src = v;
         }
     }

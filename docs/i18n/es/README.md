@@ -33,10 +33,26 @@
 - [ADR-006: Ergonomía Científica v0.5.0](docs/ADR-006-scientific-ergonomics-v050.md)
 - [ADR-007: `xr-doc` — Pila de Documentación de 4 Capas, `.xrmd` y Sitio `pkgdown`](docs/ADR-007-xr-doc-literate-and-site-stack.md)
 
-## Inicio Rápido (`v0.6.0`)
+## Instalación (Unix y PowerShell de Windows)
+
+Descarga binarios precompilados (`Linux`, `macOS`, `Windows`) desde [GitHub Releases](https://github.com/alrobles/xr/releases/latest), o instala Rust (`cargo >= 1.89`) y compila desde fuente:
 
 ```bash
+# Unix (Linux / macOS bash o zsh)
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y && source "$HOME/.cargo/env"
 cargo build --release --locked -p xr-cli -p xr-worker
+```
+
+```powershell
+# Windows (PowerShell)
+winget install --id Rustlang.Rustup -e --source winget
+$env:PATH = "$env:USERPROFILE\.cargo\bin;$env:PATH"
+cargo build --release --locked -p xr-cli -p xr-worker
+```
+
+## Inicio Rápido (`v0.6.1`)
+
+```bash
 xr check --fix --explain --test-contracts --deny-warnings path/to/file.xr
 xr check --deny-warnings vignettes/getting-started.xrmd
 xr doc rd path/to/pkg_dir

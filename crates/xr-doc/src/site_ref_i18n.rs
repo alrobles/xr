@@ -9,7 +9,9 @@ pub fn build_xr_reference_pages(locale: Locale) -> Vec<(&'static str, &'static s
     let (cli_title, cli_md) = match locale {
         Locale::En => (
             "CLI Reference",
-            r#"# CLI Reference (`xr v0.6.0`)
+            r#"# CLI Reference (`xr v0.6.1`)
+
+**Prerequisites (if building from source):** install Rust & `cargo` (`rustc >= 1.89`) via `curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y` (Unix) or `winget install --id Rustlang.Rustup -e --source winget` (Windows PowerShell), or download prebuilt binaries from GitHub Releases.
 
 | Command | Description |
 | :--- | :--- |
@@ -28,7 +30,9 @@ pub fn build_xr_reference_pages(locale: Locale) -> Vec<(&'static str, &'static s
         ),
         Locale::Es => (
             "Referencia del CLI",
-            r#"# Referencia del CLI (`xr v0.6.0`)
+            r#"# Referencia del CLI (`xr v0.6.1`)
+
+**Prerrequisitos (si compilas desde fuente):** instala Rust y `cargo` (`rustc >= 1.89`) con `curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y` (Unix) o `winget install --id Rustlang.Rustup -e --source winget` (PowerShell de Windows), o descarga binarios precompilados desde GitHub Releases.
 
 | Comando | Descripción |
 | :--- | :--- |
@@ -47,7 +51,9 @@ pub fn build_xr_reference_pages(locale: Locale) -> Vec<(&'static str, &'static s
         ),
         Locale::Pt => (
             "Referência do CLI",
-            r#"# Referência do CLI (`xr v0.6.0`)
+            r#"# Referência do CLI (`xr v0.6.1`)
+
+**Pré-requisitos (se compilar do código-fonte):** instale Rust e `cargo` (`rustc >= 1.89`) com `curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y` (Unix) ou `winget install --id Rustlang.Rustup -e --source winget` (PowerShell do Windows), ou baixe binários pré-compilados no GitHub Releases.
 
 | Comando | Descrição |
 | :--- | :--- |

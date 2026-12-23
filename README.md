@@ -35,10 +35,26 @@
 - [Roadmap v0.4.0 (Issues #35–#39)](docs/roadmap/XR_V0_4_0_GRADUAL_CONTRACTS_ROADMAP.md)
 - [4-Way Optimizer & XRAN Package Manager Benchmark](docs/benchmarks/XRAN_UCMINF_4WAY_BENCHMARK.md)
 
-## Quickstart (`v0.6.0`)
+## Installation (Unix & Windows PowerShell)
+
+Download prebuilt binaries (`Linux`, `macOS`, `Windows`) from [GitHub Releases](https://github.com/alrobles/xr/releases/latest), or install Rust (`cargo >= 1.89`) and build from source:
 
 ```bash
+# Unix (Linux / macOS bash or zsh)
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y && source "$HOME/.cargo/env"
 cargo build --release --locked -p xr-cli -p xr-worker
+```
+
+```powershell
+# Windows (PowerShell)
+winget install --id Rustlang.Rustup -e --source winget
+$env:PATH = "$env:USERPROFILE\.cargo\bin;$env:PATH"
+cargo build --release --locked -p xr-cli -p xr-worker
+```
+
+## Quickstart (`v0.6.1`)
+
+```bash
 xr check --fix --explain --test-contracts --deny-warnings path/to/file.xr
 xr check --deny-warnings vignettes/getting-started.xrmd
 xr doc rd path/to/pkg_dir

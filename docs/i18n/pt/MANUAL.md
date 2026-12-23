@@ -1,4 +1,4 @@
-# Manual Completo de Programação em Extended R (`xr v0.6.0`)
+# Manual Completo de Programação em Extended R (`xr v0.6.1`)
 
 **Autor:** Angel Luis Robles Fernandez
 
@@ -27,12 +27,74 @@ Veja o artigo técnico completo em [XR_WORKER_IPC_AND_LIBR_TRAPS.md](XR_WORKER_I
   1. **Pacote CRAN nativo (`xr build --cran`)**: gera wrappers `.R`, um shim C (`src/xr_native_shim.c`) e kernels `#![no_std]` Rust (`src/rust/xr_native_kernels.rs`) com detecção `cpuid` em tempo de execução (`AVX2+FMA` -> `SSE2`/`NEON` -> fallback ISO C99), pronto para `R CMD check --as-cran` com `0 NOTEs`.
   2. **R padrão zero-resíduo (`xr transpile --pure-r` / `xr build --pure-r`)**: remove todas as anotações de tipo, transforma `# @requires` em `stopifnot(...)` deduplicados e reescreve `.xr_unchk_<fn>` para o nome original `<fn>` (`codetools::checkUsage == 0`).
 
-### 1.2 Compilação e instalação local
-```bash
-cargo build --release --locked -p xr-cli -p xr-worker
-cp target/release/xr target/release/xr-worker ~/.local/bin/
-xr --version
-```
+### 1.2 Instalação (Unix e PowerShell do Windows)
+
+#### 1.2.1 Opção A — Binários Pré-compilados (Sem Rust / `cargo`)
+Baixe o arquivo para a sua plataforma (`x86_64` Linux, Apple Silicon macOS ou `x86_64` Windows) em `https://github.com/alrobles/xr/releases/latest`:
+
+- **Linux (`x86_64`) / macOS (`aarch64`):**
+  ```bash
+  tar -xzf xr-v*-*.tar.gz
+  mkdir -p ~/.local/bin
+  install -m 0755 xr-v*/bin/xr xr-v*/bin/xr-worker ~/.local/bin/
+  xr --version
+  ```
+- **Windows (`PowerShell`, sem privilégios de administrador):**
+  ```powershell
+  Expand-Archive -Path .\xr-v*-x86_64-pc-windows-msvc.zip -DestinationPath "$env:TEMP\xr_dist" -Force
+  $xrBin = "$env:USERPROFILE\.xr\bin"
+  New-Item -ItemType Directory -Force -Path $xrBin | Out-Null
+  Copy-Item "$env:TEMP\xr_dist\xr-v*\bin\xr.exe", "$env:TEMP\xr_dist\xr-v*\bin\xr-worker.exe" $xrBin -Force
+  $env:PATH = "$xrBin;$env:PATH"
+  [Environment]::SetEnvironmentVariable("PATH", "$xrBin;" + [Environment]::GetEnvironmentVariable("PATH", "User"), "User")
+  xr --version
+  ```
+
+#### 1.2.2 Opção B — Instalar Rust e `cargo` (`rustup`, `rustc >= 1.89`) e Compilar do Código-Fonte
+
+- **Unix (Linux e macOS `bash` / `zsh`):**
+  1. Garanta que um compilador C e `git` estejam instalados (`sudo apt install -y build-essential curl git` no Debian/Ubuntu, ou `xcode-select --install` no macOS).
+  2. Instale o `rustup` (inclui `rustc` e `cargo`):
+     ```bash
+     curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
+     source "$HOME/.cargo/env"
+     rustc --version && cargo --version
+     ```
+  3. Clone e compile `xr` + `xr-worker`:
+     ```bash
+     git clone https://github.com/alrobles/xr.git && cd xr
+     cargo build --release --locked -p xr-cli -p xr-worker
+     mkdir -p ~/.local/bin
+     cp target/release/xr target/release/xr-worker ~/.local/bin/
+     xr --version
+     ```
+
+- **Windows (`PowerShell`):**
+  1. Instale o `rustup` (`rustc` + `cargo`) via `winget` (ou pelo instalador oficial `rustup-init.exe`):
+     ```powershell
+     winget install --id Rustlang.Rustup -e --source winget
+     # Alternativa caso winget não esteja disponível:
+     # Invoke-WebRequest -Uri https://win.rustup.rs/x86_64 -OutFile "$env:TEMP\rustup-init.exe"
+     # & "$env:TEMP\rustup-init.exe" -y
+     $env:PATH = "$env:USERPROFILE\.cargo\bin;$env:PATH"
+     rustc --version; cargo --version
+     ```
+  2. *(Opcional, para compilar staticlibs `# @native` CRAN com Rtools no Windows):*
+     ```powershell
+     rustup target add x86_64-pc-windows-gnu
+     ```
+  3. Clone e compile `xr` + `xr-worker`:
+     ```powershell
+     git clone https://github.com/alrobles/xr.git
+     Set-Location xr
+     cargo build --release --locked -p xr-cli -p xr-worker
+     $xrBin = "$env:USERPROFILE\.xr\bin"
+     New-Item -ItemType Directory -Force -Path $xrBin | Out-Null
+     Copy-Item target\release\xr.exe, target\release\xr-worker.exe $xrBin -Force
+     $env:PATH = "$xrBin;$env:PATH"
+     [Environment]::SetEnvironmentVariable("PATH", "$xrBin;" + [Environment]::GetEnvironmentVariable("PATH", "User"), "User")
+     xr --version
+     ```
 
 ### 1.3 Referência de subcomandos CLI
 | Comando | Propósito |

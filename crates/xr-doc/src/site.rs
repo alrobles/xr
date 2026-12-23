@@ -295,7 +295,7 @@ fn build_workspace_site(
     home_page.html = format!("{kpis}{}", home_page.html);
     let home_side = format!(
         r#"<div class="xr-side-box">
-  <div class="xr-side-title">Toolchain xr v0.6.0</div>
+  <div class="xr-side-title">Toolchain xr v0.6.1</div>
   <div><strong>{}:</strong> Angel Luis Robles Fernandez</div>
   <div><strong>{}:</strong> MIT (<code>ADR-003</code>)</div>
   <div><strong>{}:</strong> CRAN, Pure R, <code>.Rd</code>, <code>xr site</code></div>

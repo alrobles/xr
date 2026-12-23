@@ -102,12 +102,11 @@ cat("VIG_OK\n")
 
     let rd_files = generate_rd_files(&pkg, &pkg.join("man")).expect("generate Rd");
     assert_eq!(rd_files.len(), 1);
-    let rd_chk = Command::new("Rscript")
-        .args([
-            "--vanilla",
-            "-e",
-            &format!("tools::checkRd({:?})", rd_files[0].to_string_lossy()),
-        ])
+    let rscript =
+        xr_worker::find_rscript_bin().unwrap_or_else(|| std::path::PathBuf::from("Rscript"));
+    let rd_path = rd_files[0].to_string_lossy().replace('\\', "/");
+    let rd_chk = Command::new(&rscript)
+        .args(["--vanilla", "-e", &format!("tools::checkRd({rd_path:?})")])
         .output()
         .expect("checkRd");
     assert!(
@@ -192,13 +191,11 @@ fn site_init_pages_and_deploy_orphan_gh_pages_worktree() {
         .expect("git init --bare");
     assert!(bare.status.success());
 
+    let remote_arg = remote.to_string_lossy().replace('\\', "/");
     run(&pkg, &["init", "-b", "main"]);
     run(&pkg, &["config", "user.name", "XR Test"]);
     run(&pkg, &["config", "user.email", "xr@example.org"]);
-    run(
-        &pkg,
-        &["remote", "add", "origin", &remote.to_string_lossy()],
-    );
+    run(&pkg, &["remote", "add", "origin", &remote_arg]);
     run(&pkg, &["add", "-A"]);
     run(&pkg, &["commit", "-m", "init"]);
 
