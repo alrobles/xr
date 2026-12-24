@@ -13,7 +13,7 @@ mod native_tuple;
 pub mod provenance;
 pub mod pure_r;
 
-pub use cran::{CranBuildReport, build_cran_target};
+pub use cran::{CranBuildReport, InMemoryCranOutput, build_cran_in_memory, build_cran_target};
 pub use erasure::{
     collect_erasable_token_ranges, erase_spans_preserving_columns, transpile_xr_to_r,
 };

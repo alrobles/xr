@@ -9,7 +9,23 @@ use crate::markdown::RenderedPage;
 
 pub fn stage_playground_assets(project_dir: &Path, out_dir: &Path) -> anyhow::Result<bool> {
     fs::create_dir_all(out_dir.join("assets"))?;
-    fs::write(out_dir.join("assets/xrsite-playground.js"), PLAYGROUND_JS)?;
+    fs::write(
+        out_dir.join("assets/xrsite.css"),
+        format!(
+            "{}\n{}\n{}",
+            crate::site_theme::SITE_CSS,
+            crate::site_terminal::TERMINAL_CSS,
+            crate::site_webr::WEBR_CSS
+        ),
+    )?;
+    fs::write(
+        out_dir.join("assets/xrsite-playground.js"),
+        format!(
+            "{PLAYGROUND_JS}\n{}\n{}",
+            crate::site_terminal::TERMINAL_JS,
+            crate::site_webr::WEBR_BRIDGE_JS
+        ),
+    )?;
     if let Some(wasm_src) = find_wasm_binary(project_dir) {
         fs::copy(wasm_src, out_dir.join("assets/xr_wasm.wasm"))?;
         return Ok(true);
@@ -55,6 +71,7 @@ struct PgLabels {
     hero_title: &'static str,
     subtitle: &'static str,
     presets_lbl: &'static str,
+    run_btn: &'static str,
     fix_btn: &'static str,
     fmt_btn: &'static str,
     share_btn: &'static str,
@@ -72,6 +89,7 @@ fn labels_for(locale: Locale) -> PgLabels {
             hero_title: "Try Extended R (xr) Live in Your Browser",
             subtitle: "Zero-install WebAssembly compiler (`0% libR`, MIT): check gradual contracts, auto-fix typos, inspect `S3`/`List<{...}>` & Tier-1 types, and transpile 1:1 to Pure R / CRAN / `@native` Rust+C right in your browser.",
             presets_lbl: "Preset",
+            run_btn: "Run R (WebR)",
             fix_btn: "Auto-Fix",
             fmt_btn: "Format",
             share_btn: "Share URL",
@@ -86,6 +104,7 @@ fn labels_for(locale: Locale) -> PgLabels {
             hero_title: "Prueba Extended R (xr) en Vivo en tu Navegador",
             subtitle: "Compilador WebAssembly sin instalación (`0% libR`, MIT): verifica contratos graduales, corrige errores automáticamente, inspecciona tipos `S3`/`List<{...}>` y transpila 1:1 a Pure R / CRAN / `@native` Rust+C directo en tu navegador.",
             presets_lbl: "Ejemplo",
+            run_btn: "Ejecutar R (WebR)",
             fix_btn: "Auto-Fix",
             fmt_btn: "Formatear",
             share_btn: "Compartir URL",
@@ -100,6 +119,7 @@ fn labels_for(locale: Locale) -> PgLabels {
             hero_title: "Experimente Extended R (xr) ao Vivo no Navegador",
             subtitle: "Compilador WebAssembly sem instalação (`0% libR`, MIT): verifique contratos graduais, corrija erros automaticamente, inspecione tipos `S3`/`List<{...}>` e transpile 1:1 para Pure R / CRAN / `@native` Rust+C no navegador.",
             presets_lbl: "Exemplo",
+            run_btn: "Executar R (WebR)",
             fix_btn: "Auto-Fix",
             fmt_btn: "Formatar",
             share_btn: "Compartilhar URL",
@@ -198,6 +218,7 @@ fn build_playground_widget_html(locale: Locale, has_wasm: bool, compact_hero: bo
   }
 ]"#;
 
+    let mini_terminal_html = crate::site_terminal::render_mini_terminal_html(locale, compact_hero);
     format!(
         r#"{warn_html}
 <div id="xr-playground-app" class="{shell_cls}">
@@ -211,6 +232,7 @@ fn build_playground_widget_html(locale: Locale, has_wasm: bool, compact_hero: bo
   <div class="xr-pg-toolbar">
     <label for="xr-pg-preset" class="xr-pg-lbl">{presets_lbl}:</label>
     <select id="xr-pg-preset" class="xr-pg-select"></select>
+    <button type="button" id="xr-pg-run" class="xr-btn-cta">▶ {run_btn}</button>
     <button type="button" id="xr-pg-fix" class="xr-btn-ghost">⚡ {fix_btn}</button>
     <button type="button" id="xr-pg-fmt" class="xr-btn-ghost">✦ {fmt_btn}</button>
     <button type="button" id="xr-pg-share" class="xr-btn-ghost">🔗 {share_btn}</button>
@@ -218,7 +240,7 @@ fn build_playground_widget_html(locale: Locale, has_wasm: bool, compact_hero: bo
   </div>
   <div class="xr-pg-grid">
     <div class="xr-pg-col">
-      <div class="xr-code-header"><span class="xr-lang-pill">{editor_title}</span></div>
+      <div class="xr-code-header"><span class="xr-lang-pill">{editor_title}</span><span id="xr-pg-active-file" class="xr-pg-active-file">scratchpad.xr</span></div>
       <textarea id="xr-pg-editor" spellcheck="false" autocomplete="off" rows="{rows}"></textarea>
     </div>
     <div class="xr-pg-col">
@@ -237,10 +259,12 @@ fn build_playground_widget_html(locale: Locale, has_wasm: bool, compact_hero: bo
     <h3>{diags_title}</h3>
     <div id="xr-pg-diags" class="xr-pg-diags"></div>
   </div>
+  {mini_terminal_html}
 </div>
 <script type="application/json" id="xr-pg-presets">{presets_json}</script>
 "#,
         presets_lbl = l.presets_lbl,
+        run_btn = l.run_btn,
         fix_btn = l.fix_btn,
         fmt_btn = l.fmt_btn,
         share_btn = l.share_btn,
@@ -282,18 +306,41 @@ pub const PLAYGROUND_JS: &str = r#"(function () {
     return wasmPromise;
   }
 
-  async function runXrWasm(action, source) {
+  async function callWasmJson(fnName, reqObj) {
     const wasm = await loadXrWasm();
-    const payload = JSON.stringify({ action, source });
+    const payload = JSON.stringify(reqObj);
     const bytes = encoder.encode(payload);
     const ptr = wasm.xr_wasm_alloc(bytes.length);
     new Uint8Array(wasm.memory.buffer, ptr, bytes.length).set(bytes);
-    const outLen = wasm.xr_wasm_run(ptr, bytes.length);
+    const outLen = wasm[fnName](ptr, bytes.length);
     wasm.xr_wasm_free(ptr, bytes.length);
     const outPtr = wasm.xr_wasm_result_ptr();
     const outBytes = new Uint8Array(wasm.memory.buffer, outPtr, outLen);
     return JSON.parse(decoder.decode(outBytes));
   }
+
+  async function runXrWasm(action, source) {
+    return callWasmJson('xr_wasm_run', { action, source });
+  }
+
+  let activeMemfsPath = null;
+  const activeFileEl = document.getElementById('xr-pg-active-file');
+  function setActiveMemfsPath(path) {
+    activeMemfsPath = path || null;
+    if (activeFileEl) activeFileEl.textContent = path ? ('memfs: ' + path) : 'scratchpad.xr';
+  }
+
+  window.__xrPlaygroundBridge = {
+    callTermWasm: reqObj => callWasmJson('xr_wasm_term_run', reqObj),
+    getActiveMemfsPath: () => activeMemfsPath,
+    openInEditor: (path, content) => {
+      const ed = document.getElementById('xr-pg-editor');
+      if (!ed) return;
+      setActiveMemfsPath(path);
+      ed.value = content;
+      ed.dispatchEvent(new Event('xr-memfs-sync'));
+    }
+  };
 
   function encodeB64Url(str) {
     const bytes = encoder.encode(str);
@@ -390,6 +437,7 @@ pub const PLAYGROUND_JS: &str = r#"(function () {
 
   const editor = document.getElementById('xr-pg-editor');
   const presetSel = document.getElementById('xr-pg-preset');
+  const runBtn = document.getElementById('xr-pg-run');
   const fixBtn = document.getElementById('xr-pg-fix');
   const fmtBtn = document.getElementById('xr-pg-fmt');
   const shareBtn = document.getElementById('xr-pg-share');
@@ -464,6 +512,9 @@ pub const PLAYGROUND_JS: &str = r#"(function () {
       const res = await runXrWasm(action, editor.value);
       const dt = (performance.now() - t0).toFixed(1);
       if (action !== 'compile' && res.source) editor.value = res.source;
+      if (activeMemfsPath) {
+        await callWasmJson('xr_wasm_term_run', { op: 'write', path: activeMemfsPath, content: editor.value });
+      }
       lastResp = res;
       renderOutputTab();
       renderDiagnostics(res, dt);
@@ -485,6 +536,7 @@ pub const PLAYGROUND_JS: &str = r#"(function () {
       const idx = Number(btn.getAttribute('data-preset-idx') || '0');
       const p = presets[idx];
       if (p) {
+        setActiveMemfsPath(null);
         presetSel.value = String(idx);
         syncPresetPills(idx);
         editor.value = p.code;
@@ -493,6 +545,7 @@ pub const PLAYGROUND_JS: &str = r#"(function () {
     });
   });
 
+  editor.addEventListener('xr-memfs-sync', () => runAction('compile'));
   editor.addEventListener('input', () => {
     clearTimeout(debounceTimer);
     debounceTimer = setTimeout(() => runAction('compile'), 90);
@@ -500,8 +553,32 @@ pub const PLAYGROUND_JS: &str = r#"(function () {
   presetSel.addEventListener('change', () => {
     const idx = Number(presetSel.value);
     const p = presets[idx];
-    if (p) { syncPresetPills(idx); editor.value = p.code; runAction('compile'); }
+    if (p) { setActiveMemfsPath(null); syncPresetPills(idx); editor.value = p.code; runAction('compile'); }
   });
+  if (runBtn) {
+    runBtn.addEventListener('click', async () => {
+      await runAction('compile');
+      if (!lastResp || !lastResp.ok) {
+        if (window.__xrTermLogError) {
+          window.__xrTermLogError('Static check failed (' + (lastResp ? lastResp.error_count : 1) + ' error(s)): WebR execution blocked until fixed.');
+        }
+        diagsEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        return;
+      }
+      const pkgSync = await callWasmJson('xr_wasm_term_run', { op: 'pkg_pure_r' });
+      const entry = activeMemfsPath || 'scratchpad.xr';
+      const delegation = {
+        target: 'webr-worker',
+        mode: 'editor',
+        entry,
+        package_pure_r: (pkgSync.delegate_runtime && pkgSync.delegate_runtime.package_pure_r) || [],
+        entry_pure_r: lastResp.pure_r || ''
+      };
+      if (window.__xrTermRunDelegation) {
+        await window.__xrTermRunDelegation('▶ Run ' + entry + ' (WebR Worker)', delegation);
+      }
+    });
+  }
   fixBtn.addEventListener('click', () => runAction('fix'));
   fmtBtn.addEventListener('click', () => runAction('format'));
   shareBtn.addEventListener('click', () => {

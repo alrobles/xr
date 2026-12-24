@@ -2,6 +2,12 @@
 
 use std::cell::RefCell;
 
+pub mod memfs_pkg;
+pub mod terminal;
+mod terminal_xr;
+
+pub use terminal::evaluate_terminal_request;
+
 use serde::{Deserialize, Serialize};
 use xr_diagnostic::{
     CandidateFix, Certainty, CompilerPhase, DiagnosticFacts, DiagnosticIr, FactType,
@@ -296,7 +302,7 @@ fn compile_source(source: &str, fixes_applied: usize) -> PlaygroundResponse {
     }
 }
 
-fn xr0005_parse_fixes(
+pub(crate) fn xr0005_parse_fixes(
     code: &str,
     message: &str,
     span: &xr_diagnostic::DualSpan,
@@ -320,7 +326,7 @@ fn xr0005_parse_fixes(
     }]
 }
 
-fn split_xr_error_prefix(raw: &str) -> (&str, String) {
+pub(crate) fn split_xr_error_prefix(raw: &str) -> (&str, String) {
     if let Some(rest) = raw.strip_prefix('[')
         && rest.len() >= 7
         && rest.as_bytes()[6] == b']'
@@ -380,8 +386,30 @@ pub unsafe extern "C" fn xr_wasm_run(ptr: *const u8, len: usize) -> usize {
     out_len
 }
 
-/// Returns the linear-memory pointer to the most recent [`xr_wasm_run`] JSON response buffer.
+/// Returns the linear-memory pointer to the most recent [`xr_wasm_run`] or [`xr_wasm_term_run`] JSON response buffer.
 #[unsafe(no_mangle)]
 pub extern "C" fn xr_wasm_result_ptr() -> *const u8 {
     RESULT_BUF.with(|cell| cell.borrow().as_ptr())
+}
+
+/// Evaluates a UTF-8 JSON `TerminalRequest` at `(ptr, len)` against virtual `memfs`
+/// and returns the byte length of the JSON response stored in `RESULT_BUF`.
+///
+/// # Safety
+/// `ptr` must point to `len` valid UTF-8 bytes in WASM linear memory.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn xr_wasm_term_run(ptr: *const u8, len: usize) -> usize {
+    let req_str = if len == 0 || ptr.is_null() {
+        ""
+    } else {
+        let bytes = unsafe { std::slice::from_raw_parts(ptr, len) };
+        std::str::from_utf8(bytes).unwrap_or("")
+    };
+    let resp = evaluate_terminal_request(req_str);
+    let resp_bytes = resp.into_bytes();
+    let out_len = resp_bytes.len();
+    RESULT_BUF.with(|cell| {
+        *cell.borrow_mut() = resp_bytes;
+    });
+    out_len
 }

@@ -17,6 +17,14 @@ pub struct CranBuildReport {
     pub copied_files: usize,
 }
 
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct InMemoryCranOutput {
+    pub files: std::collections::BTreeMap<String, String>,
+    pub transpiled_files: usize,
+    pub copied_files: usize,
+    pub native_kernels_count: usize,
+}
+
 /// Fast line-anchored pre-filter (`D2-B`): detects `# @native`, `# @requires`, or `# @ensures`
 /// at the start of a line (ignoring `#'` Roxygen comments).
 #[must_use]
@@ -258,4 +266,118 @@ fn copy_pkg_dir(
         }
     }
     Ok(())
+}
+
+/// Transpiles an in-memory `xr`/R package map into a CRAN-clean virtual file tree.
+pub fn build_cran_in_memory(
+    src_files: &std::collections::BTreeMap<String, String>,
+    out_prefix: &str,
+) -> anyhow::Result<InMemoryCranOutput> {
+    let prefix = out_prefix.trim_matches('/');
+    let join_out = |rel: &str| -> String {
+        if prefix.is_empty() {
+            rel.to_string()
+        } else {
+            format!("{prefix}/{rel}")
+        }
+    };
+
+    let mut out = InMemoryCranOutput::default();
+    let mut accumulated_kernels = Vec::new();
+    let pkg_name = src_files.get("DESCRIPTION").and_then(|raw| {
+        raw.lines().find_map(|l| {
+            let name = l.strip_prefix("Package:")?.trim();
+            (!name.is_empty()).then(|| name.to_string())
+        })
+    });
+    let has_existing_r_init = src_files.iter().any(|(path, content)| {
+        path.starts_with("src/")
+            && matches!(
+                path.rsplit('.').next().unwrap_or(""),
+                "c" | "cc" | "cpp" | "cxx"
+            )
+            && content.contains("R_init_")
+    });
+
+    for (raw_path, content) in src_files {
+        let path = raw_path.trim_start_matches('/');
+        if path.is_empty()
+            || path.starts_with("dist/")
+            || path.starts_with("dist_r/")
+            || path.starts_with(".xr/")
+            || (!prefix.is_empty() && path.starts_with(&format!("{prefix}/")))
+        {
+            continue;
+        }
+        let in_r_dir = path.starts_with("R/") && !path[2..].contains('/');
+        let file_name = path.rsplit('/').next().unwrap_or(path);
+        let ext = file_name.rsplit('.').next().unwrap_or("");
+
+        if ext == "xr" && !file_name.ends_with(".d.xr") {
+            let bundle = transpile_xr_for_cran(content)?;
+            let r_rel = format!("{}.R", path.strip_suffix(".xr").unwrap_or(path));
+            out.files.insert(join_out(&r_rel), bundle.r_source);
+            if bundle.has_native {
+                accumulated_kernels.extend(bundle.kernels);
+            }
+            out.transpiled_files += 1;
+        } else if in_r_dir && matches!(ext, "R" | "r") && has_line_anchored_xr_directive(content) {
+            let bundle = transpile_xr_for_cran(content)?;
+            let unchanged =
+                crate::fmt::format_xr_source(content).is_ok_and(|fmt| fmt == bundle.r_source);
+            if bundle.has_native || !unchanged {
+                out.files.insert(join_out(path), bundle.r_source);
+                accumulated_kernels.extend(bundle.kernels);
+                out.transpiled_files += 1;
+            } else {
+                out.files.insert(join_out(path), content.clone());
+                out.copied_files += 1;
+            }
+        } else {
+            out.files.insert(join_out(path), content.clone());
+            out.copied_files += 1;
+        }
+    }
+
+    if !accumulated_kernels.is_empty() {
+        out.native_kernels_count = accumulated_kernels.len();
+        let c_init_sym = (!has_existing_r_init)
+            .then(|| pkg_name.as_deref().map(|p| p.replace('.', "_")))
+            .flatten();
+        out.files.insert(
+            join_out("src/rust/xr_native_kernels.rs"),
+            render_rust_kernels(&accumulated_kernels),
+        );
+        out.files.insert(
+            join_out("src/xr_native_shim.c"),
+            render_c_shim_for_pkg(&accumulated_kernels, c_init_sym.as_deref()),
+        );
+        out.files.insert(
+            join_out("src/rust/xr_native_c_fallback.c"),
+            render_c_fallback(&accumulated_kernels),
+        );
+        out.files
+            .entry(join_out("src/Makevars"))
+            .or_insert_with(|| render_makevars_cran(false));
+        out.files
+            .entry(join_out("src/Makevars.win"))
+            .or_insert_with(|| render_makevars_cran(true));
+        if let Some(pkg) = pkg_name.as_deref() {
+            let ns_key = join_out("NAMESPACE");
+            if let Some(ns) = out.files.get_mut(&ns_key)
+                && !ns.contains("useDynLib(")
+            {
+                if !ns.ends_with('\n') {
+                    ns.push('\n');
+                }
+                if c_init_sym.is_some() {
+                    ns.push_str(&format!("useDynLib({pkg}, .registration = TRUE)\n"));
+                } else {
+                    ns.push_str(&format!("useDynLib({pkg})\n"));
+                }
+            }
+        }
+    }
+
+    Ok(out)
 }

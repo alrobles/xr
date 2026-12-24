@@ -1,7 +1,7 @@
 Package: xr
 Type: Package
 Title: Gradual Contracts and Static Toolchain Interface for 'Extended R'
-Version: 0.7.1
+Version: 0.7.2
 Authors@R: person(
     "Angel Luis", "Robles Fernandez",
     email = "a.l.robles.fernandez@gmail.com",
