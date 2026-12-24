@@ -27,7 +27,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy, rustfmt
-          targets: ${{ matrix.os == 'windows-latest' && 'x86_64-pc-windows-gnu' || '' }}
+          targets: ${{ matrix.os == 'windows-latest' && 'wasm32-unknown-unknown,x86_64-pc-windows-gnu' || 'wasm32-unknown-unknown' }}
 
       - uses: Swatinem/rust-cache@v2
 
@@ -40,6 +40,9 @@ jobs:
 
       - name: Clippy (--all-targets -D warnings)
         run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Check wasm32 playground target
+        run: cargo check --locked --target wasm32-unknown-unknown -p xr-wasm
 
       - name: Test workspace (incl. fuzz_no_panic)
         run: cargo test --workspace

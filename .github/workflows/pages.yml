@@ -22,12 +22,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@v2
       - uses: r-lib/actions/setup-r@v2
         with:
           use-public-rspm: true
-      - name: Build xr toolchain (--locked)
-        run: cargo build --release --locked -p xr-cli -p xr-worker
+      - name: Build xr toolchain & wasm32 playground (--locked)
+        run: |
+          cargo build --release --locked -p xr-cli -p xr-worker
+          bash scripts/build-wasm-playground.sh
       - name: Check vignettes and build trilingual pkgdown-style site
         run: |
           export PATH="$PWD/target/release:$PATH"
@@ -35,6 +39,8 @@ jobs:
             xr check --deny-warnings "$f"
           done
           xr site build . --out _site
+          test -f _site/assets/xr_wasm.wasm
+          test -f _site/playground/index.html
       - uses: actions/upload-pages-artifact@v3
         with:
           path: _site

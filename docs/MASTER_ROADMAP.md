@@ -80,6 +80,11 @@
 
 ---
 
+### `M10.1` — `v0.7.1` Browser WebAssembly Playground (`COMPLETED & CERTIFIED`)
+- **Scope:** Zero-`libR` `crates/xr-wasm` (`wasm32-unknown-unknown` `cdylib`), trilingual `/playground/` (`EN`/`ES`/`PT`) with 5 scientific presets, `#code=<base64url>` shareable URLs, `Auto-Fix` / `Format` / `xr explain` drawer, and `✎ Live` inline editable code cards across all documentation pages.
+
+---
+
 ## Stability Matrix (`v0.7.0` -> `v1.0.0`)
 
 | Surface | Status (`v0.7.0`) | Compatibility Promise |

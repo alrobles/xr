@@ -1,6 +1,8 @@
 # `xr` — Extended R
 
 > **El Superset Tipado de R y Toolchain Unificado en Rust para Agentes y Cómputo Científico**
+>
+> **[Prueba `xr` en Vivo en tu Navegador (Playground WebAssembly, 0% libR)](https://alrobles.github.io/xr/es/playground/)**
 
 `xr` es un superset tipado de R (`.xr`) y una herramienta única en Rust (`xr check`, `xr fmt`, `xr run`, `xr add`, `xr install`, `xr test`, `xr doc`, `xr site`, `xr mcp`, `xr explain`, `xr build --cran`) diseñada para:
 

@@ -167,3 +167,34 @@ pub fn build_llms_txt(
     }
     (short, full)
 }
+
+pub(crate) fn split_manual_chapters(src: &str) -> Vec<(String, String)> {
+    let mut chapters = Vec::new();
+    let mut cur_title: Option<String> = None;
+    let mut cur_body = String::new();
+    for line in src.split_inclusive('\n') {
+        let rest_opt = line
+            .strip_prefix("## Chapter ")
+            .map(|r| ("Chapter", r))
+            .or_else(|| line.strip_prefix("## Capítulo ").map(|r| ("Capítulo", r)));
+        if let Some((prefix, rest)) = rest_opt {
+            if let Some(t) = cur_title.take() {
+                chapters.push((t, std::mem::take(&mut cur_body)));
+            }
+            let title = format!("{prefix} {}", rest.trim());
+            cur_title = Some(title.clone());
+            cur_body.push_str(&format!("# {title}\n\n"));
+        } else if cur_title.is_some() {
+            cur_body.push_str(line);
+        }
+    }
+    if let Some(t) = cur_title {
+        chapters.push((t, cur_body));
+    }
+    chapters
+}
+
+pub(crate) fn first_h1(md: &str) -> Option<String> {
+    md.lines()
+        .find_map(|l| l.trim().strip_prefix("# ").map(|s| s.trim().to_string()))
+}

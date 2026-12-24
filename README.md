@@ -1,6 +1,8 @@
 # `xr` — Extended R
 
 > **The Agent-First, Bun-Fast Typed Superset & Unified Toolchain for R**
+>
+> **[Try `xr` Live in Browser (WebAssembly Playground, 0% libR)](https://alrobles.github.io/xr/playground/)**
 
 `xr` is a typed superset of R (`.xr`) and unified single-binary Rust toolchain (`xr check`, `xr fmt`, `xr run`, `xr add`, `xr install`, `xr test`, `xr mcp`, `xr explain`, `xr build --cran`) designed to:
 

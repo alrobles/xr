@@ -9,6 +9,7 @@ pub mod site;
 pub mod site_config;
 pub mod site_deploy;
 pub mod site_pages;
+pub mod site_playground;
 pub mod site_ref_i18n;
 pub mod site_ref_worker;
 pub mod site_theme;

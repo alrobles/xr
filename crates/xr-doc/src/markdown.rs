@@ -372,18 +372,22 @@ impl<'a, 'b> RenderCtx<'a, 'b> {
             let xr_hi = highlight_code("xr", code);
             let r_hi = highlight_code("r", &pure_r);
             self.html.push_str(&format!(
-                r#"<div class="xr-code-card xr-dual-card" data-card-id="{cid}">
+                r##"<div class="xr-code-card xr-dual-card" data-card-id="{cid}">
   <div class="xr-code-header">
     <div class="xr-tabs" role="tablist">
       <button type="button" class="xr-tab active" data-tab="xr">Extended R (.xr)</button>
       <button type="button" class="xr-tab" data-tab="r">Pure R (--pure-r)</button>
     </div>
-    <button type="button" class="xr-copy-btn" aria-label="{copy_lbl}">{copy_lbl}</button>
+    <div class="xr-code-actions">
+      <button type="button" class="xr-copy-btn" data-live-toggle>✎ Live</button>
+      <a class="xr-copy-btn xr-open-pg" href="#" data-open-pg>▶ Playground</a>
+      <button type="button" class="xr-copy-btn" data-copy-code aria-label="{copy_lbl}">{copy_lbl}</button>
+    </div>
   </div>
   <pre class="xr-pane active" data-pane="xr"><code>{xr_hi}</code></pre>
   <pre class="xr-pane" data-pane="r"><code>{r_hi}</code></pre>
 </div>
-"#
+"##
             ));
         } else {
             let label = if l.is_empty() { "text" } else { l.as_str() };

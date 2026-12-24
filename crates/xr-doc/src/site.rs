@@ -12,7 +12,12 @@ use crate::literate::{EvaluatedDoc, evaluate_literate_doc};
 use crate::markdown::{MarkdownRenderOpts, RenderedPage, render_evaluated_doc, render_markdown};
 use crate::roxygen::{DocTopic, extract_package_topics};
 use crate::site_config::SiteConfig;
-use crate::site_pages::{build_llms_txt, render_topic_page, rewrite_workspace_href};
+use crate::site_pages::{
+    build_llms_txt, first_h1, render_topic_page, rewrite_workspace_href, split_manual_chapters,
+};
+use crate::site_playground::{
+    render_home_hero_playground, render_playground_page, stage_playground_assets,
+};
 use crate::site_ref_i18n::build_xr_reference_pages;
 use crate::site_theme::{NavLink, PageShell, SITE_CSS, SITE_JS, wrap_html_page};
 
@@ -101,7 +106,7 @@ impl<'a> SiteAcc<'a> {
     }
 }
 
-fn nav_for(locale: Locale, is_workspace: bool, active_key: &str) -> Vec<NavLink> {
+fn nav_for(locale: Locale, is_workspace: bool, has_wasm: bool, active_key: &str) -> Vec<NavLink> {
     let ui = locale.strings();
     let mut links = vec![NavLink {
         label: ui.nav_home.into(),
@@ -132,6 +137,13 @@ fn nav_for(locale: Locale, is_workspace: bool, active_key: &str) -> Vec<NavLink>
             active: active_key == "news",
         },
     ]);
+    if is_workspace || has_wasm {
+        links.push(NavLink {
+            label: ui.nav_playground.into(),
+            href: "playground/index.html".into(),
+            active: active_key == "playground",
+        });
+    }
     links
 }
 
@@ -207,6 +219,7 @@ pub fn build_site(
     fs::write(out_dir.join(".nojekyll"), "")?;
 
     let is_workspace = project_dir.join("crates/xr-cli").is_dir();
+    let has_wasm = stage_playground_assets(project_dir, out_dir)?;
     if is_workspace {
         for script in ["install.sh", "install.ps1"] {
             let src = project_dir.join("scripts").join(script);
@@ -245,11 +258,19 @@ pub fn build_site(
     for locale in Locale::ALL {
         let mut acc = SiteAcc::new(locale, &site_config);
         let (title, summary, t_cnt, a_cnt) = if is_workspace {
-            build_workspace_site(project_dir, out_dir, eval_chunks, &mut eval_cache, &mut acc)?
+            build_workspace_site(
+                project_dir,
+                out_dir,
+                has_wasm,
+                eval_chunks,
+                &mut eval_cache,
+                &mut acc,
+            )?
         } else {
             build_package_site(
                 project_dir,
                 out_dir,
+                has_wasm,
                 eval_chunks,
                 pkg_topics.as_deref().unwrap_or(&[]),
                 &mut eval_cache,
@@ -287,6 +308,7 @@ pub fn build_site(
 fn build_workspace_site(
     root: &Path,
     out_dir: &Path,
+    has_wasm: bool,
     eval_chunks: bool,
     eval_cache: &mut BTreeMap<PathBuf, EvaluatedDoc>,
     acc: &mut SiteAcc,
@@ -311,17 +333,8 @@ fn build_workspace_site(
     let (readme_path, _) = resolve_localized_path(root, "README.md", locale);
     let readme = fs::read_to_string(&readme_path).unwrap_or_else(|_| format!("# {site_title}\n"));
     let mut home_page = render_markdown(&readme, &opts_home);
-    let kpis = format!(
-        r#"<div class="xr-kpi-grid">
-  <div class="xr-kpi"><div class="xr-kpi-val">{}</div><div class="xr-kpi-lbl">{}</div></div>
-  <div class="xr-kpi"><div class="xr-kpi-val">133x–146x</div><div class="xr-kpi-lbl">{}</div></div>
-  <div class="xr-kpi"><div class="xr-kpi-val">2.82x–6.31x</div><div class="xr-kpi-lbl">{}</div></div>
-  <div class="xr-kpi"><div class="xr-kpi-val">0% libR</div><div class="xr-kpi-lbl">{}</div></div>
-</div>
-"#,
-        ui.kpi_turns_val, ui.kpi_turns_lbl, ui.kpi_simd_lbl, ui.kpi_mle_lbl, ui.kpi_cleanroom_lbl
-    );
-    home_page.html = format!("{kpis}{}", home_page.html);
+    let top_showcase = render_home_hero_playground(locale, has_wasm, ui);
+    home_page.html = format!("{top_showcase}{}", home_page.html);
     let home_side = format!(
         r#"<div class="xr-side-box">
   <div class="xr-side-title">Toolchain xr v{}</div>
@@ -344,7 +357,7 @@ fn build_workspace_site(
         &site_title,
         ui.nav_home,
         ui.nav_home,
-        &nav_for(locale, true, "home"),
+        &nav_for(locale, true, has_wasm, "home"),
         &home_page,
         &home_side,
     )?;
@@ -365,7 +378,7 @@ fn build_workspace_site(
         &site_title,
         ui.nav_manual,
         ui.nav_manual,
-        &nav_for(locale, true, "manual"),
+        &nav_for(locale, true, has_wasm, "manual"),
         &manual_idx_page,
         "",
     )?;
@@ -385,7 +398,7 @@ fn build_workspace_site(
         &site_title,
         ui.manual_complete_title,
         ui.nav_manual,
-        &nav_for(locale, true, "manual"),
+        &nav_for(locale, true, has_wasm, "manual"),
         &full_manual_page,
         "",
     )?;
@@ -421,7 +434,7 @@ fn build_workspace_site(
             &site_title,
             ch_title,
             ui.nav_manual,
-            &nav_for(locale, true, "manual"),
+            &nav_for(locale, true, has_wasm, "manual"),
             &page,
             "",
         )?;
@@ -438,7 +451,7 @@ fn build_workspace_site(
             &site_title,
             title,
             ui.nav_reference,
-            &nav_for(locale, true, "reference"),
+            &nav_for(locale, true, has_wasm, "reference"),
             &p,
             "",
         )?;
@@ -450,7 +463,7 @@ fn build_workspace_site(
         &site_title,
         ui.nav_reference,
         ui.nav_reference,
-        &nav_for(locale, true, "reference"),
+        &nav_for(locale, true, has_wasm, "reference"),
         &ref_idx_p,
         "",
     )?;
@@ -473,7 +486,7 @@ fn build_workspace_site(
             &site_title,
             &title,
             ui.nav_articles,
-            &nav_for(locale, true, "articles"),
+            &nav_for(locale, true, has_wasm, "articles"),
             &page,
             "",
         )?;
@@ -500,7 +513,7 @@ fn build_workspace_site(
             &site_title,
             &title,
             ui.nav_articles,
-            &nav_for(locale, true, "articles"),
+            &nav_for(locale, true, has_wasm, "articles"),
             &page,
             "",
         )?;
@@ -517,13 +530,14 @@ fn build_workspace_site(
         &site_title,
         ui.nav_articles,
         ui.nav_articles,
-        &nav_for(locale, true, "articles"),
+        &nav_for(locale, true, has_wasm, "articles"),
         &art_idx_p,
         "",
     )?;
 
     let mut news_md = format!("# {}\n\n", ui.news_title);
     for d in [
+        "docs/benchmarks/RELEASE_DOSSIER_V0_7_0.md",
         "docs/benchmarks/RELEASE_DOSSIER_V0_6_0.md",
         "docs/benchmarks/RELEASE_DOSSIER_V0_5_0.md",
         "docs/benchmarks/RELEASE_DOSSIER_V0_4_1.md",
@@ -551,8 +565,20 @@ fn build_workspace_site(
         &site_title,
         ui.nav_news,
         ui.nav_news,
-        &nav_for(locale, true, "news"),
+        &nav_for(locale, true, has_wasm, "news"),
         &news_p,
+        "",
+    )?;
+
+    let pg_page = render_playground_page(locale, has_wasm);
+    acc.write_page(
+        out_dir,
+        "playground/index.html",
+        &site_title,
+        ui.nav_playground,
+        ui.nav_playground,
+        &nav_for(locale, true, has_wasm, "playground"),
+        &pg_page,
         "",
     )?;
 
@@ -567,6 +593,7 @@ fn build_workspace_site(
 fn build_package_site(
     pkg_dir: &Path,
     out_dir: &Path,
+    has_wasm: bool,
     eval_chunks: bool,
     topics: &[DocTopic],
     eval_cache: &mut BTreeMap<PathBuf, EvaluatedDoc>,
@@ -612,7 +639,7 @@ fn build_package_site(
         &pkg_name,
         ui.nav_home,
         ui.nav_home,
-        &nav_for(locale, false, "home"),
+        &nav_for(locale, false, has_wasm, "home"),
         &home_p,
         &home_side,
     )?;
@@ -641,7 +668,7 @@ fn build_package_site(
             &pkg_name,
             &t.name,
             ui.nav_reference,
-            &nav_for(locale, false, "reference"),
+            &nav_for(locale, false, has_wasm, "reference"),
             &tp,
             "",
         )?;
@@ -653,7 +680,7 @@ fn build_package_site(
         &pkg_name,
         ui.nav_reference,
         ui.nav_reference,
-        &nav_for(locale, false, "reference"),
+        &nav_for(locale, false, has_wasm, "reference"),
         &ref_idx_p,
         "",
     )?;
@@ -693,7 +720,7 @@ fn build_package_site(
                 &pkg_name,
                 &title,
                 ui.nav_articles,
-                &nav_for(locale, false, "articles"),
+                &nav_for(locale, false, has_wasm, "articles"),
                 &page,
                 "",
             )?;
@@ -708,7 +735,7 @@ fn build_package_site(
         &pkg_name,
         ui.nav_articles,
         ui.nav_articles,
-        &nav_for(locale, false, "articles"),
+        &nav_for(locale, false, has_wasm, "articles"),
         &art_idx_p,
         "",
     )?;
@@ -723,10 +750,24 @@ fn build_package_site(
         &pkg_name,
         ui.nav_news,
         ui.nav_news,
-        &nav_for(locale, false, "news"),
+        &nav_for(locale, false, has_wasm, "news"),
         &news_p,
         "",
     )?;
+
+    if has_wasm {
+        let pg_page = render_playground_page(locale, true);
+        acc.write_page(
+            out_dir,
+            "playground/index.html",
+            &pkg_name,
+            ui.nav_playground,
+            ui.nav_playground,
+            &nav_for(locale, false, true, "playground"),
+            &pg_page,
+            "",
+        )?;
+    }
 
     Ok((
         pkg_name.clone(),
@@ -734,35 +775,4 @@ fn build_package_site(
         topics.len(),
         articles_count,
     ))
-}
-
-fn split_manual_chapters(src: &str) -> Vec<(String, String)> {
-    let mut chapters = Vec::new();
-    let mut cur_title: Option<String> = None;
-    let mut cur_body = String::new();
-    for line in src.split_inclusive('\n') {
-        let rest_opt = line
-            .strip_prefix("## Chapter ")
-            .map(|r| ("Chapter", r))
-            .or_else(|| line.strip_prefix("## Capítulo ").map(|r| ("Capítulo", r)));
-        if let Some((prefix, rest)) = rest_opt {
-            if let Some(t) = cur_title.take() {
-                chapters.push((t, std::mem::take(&mut cur_body)));
-            }
-            let title = format!("{prefix} {}", rest.trim());
-            cur_title = Some(title.clone());
-            cur_body.push_str(&format!("# {title}\n\n"));
-        } else if cur_title.is_some() {
-            cur_body.push_str(line);
-        }
-    }
-    if let Some(t) = cur_title {
-        chapters.push((t, cur_body));
-    }
-    chapters
-}
-
-fn first_h1(md: &str) -> Option<String> {
-    md.lines()
-        .find_map(|l| l.trim().strip_prefix("# ").map(|s| s.trim().to_string()))
 }

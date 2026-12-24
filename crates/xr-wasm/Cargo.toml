@@ -1,0 +1,24 @@
+[package]
+name = "xr-wasm"
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Zero-libR WebAssembly playground compiler kernel for Extended R (xr)"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+xr-diagnostic = { workspace = true }
+xr-hir = { workspace = true }
+xr-syntax = { workspace = true }
+xr-transpile = { workspace = true }
+xr-types = { workspace = true }
+
+[lints]
+workspace = true
